@@ -150,8 +150,54 @@ def _write_json(path: Path, data: Any) -> Path:
     return path
 
 
+def read_site_map(path: Path, permission: Path | None) -> tuple[dict[str, Any], str]:
+    """The site map and the hash of the file as read. With `permission`, the owner's jobs, site kinds and never_touch
+    paths go in `scan`. A ValueError gives the message for the person (exit 2)."""
+    try:
+        site_map = json.loads(path.read_text("utf-8"))
+    except (OSError, ValueError) as exc:
+        raise ValueError(f"cannot read site-map: {exc}") from None
+    problems = validate_doc("site-map", site_map)
+    if problems:
+        raise ValueError("invalid site-map:\n" + "\n".join(f"  {p}" for p in problems[:10]))
+    site_map_hash = site_map_sha256(site_map)  # #56: of the file as read, before anything fills it in
+    site_id = site_map["scan"]["site_id"]
+    if not SITE_ID_RE.fullmatch(site_id):
+        raise ValueError(f"invalid site_id {site_id!r}")
+    if permission:
+        try:
+            record = load_permission(permission, site_map["scan"]["target_url"])
+        except PermissionDenied as exc:
+            raise ValueError(f"bad --permission: {exc}") from None
+        site_map["scan"]["main_jobs"] = record.get("main_jobs", [])
+        site_map["scan"]["site_kinds"] = record.get("site_kinds", [])  # #428: read by job_checklist.py
+        site_map["scan"]["never_touch"] = record.get("never_touch", [])  # #352: read by account_skips.py
+    return site_map, site_map_hash
+
+
+def save_draft(doc: dict[str, Any], site_map: dict[str, Any], site_map_hash: str, site_dir: Path) -> Path:
+    """Code's last steps on a draft, then write scan-result.json and its untouched copy. Returns the draft's path."""
+    fill_fallback_selectors(doc, site_map)   # #497: code, never the model
+    position_path_notes(doc, site_map)   # #530
+    fill_id_sources(doc, site_map)   # #612: which read tool gives each id
+    fill_output_schemas(doc, site_map)   # #678: the shape of each api_call's answer, for Chrome's outputSchema
+    if doc.get("rescan_requests"):  # the scanner refuses the list for any other site map
+        doc["rescan_site_map_sha256"] = site_map_hash
+    out_path = _write_json(site_dir / "scan-result.json", doc)
+    # Untouched copy: `webmcp-forge-publish review` compares it with the hand-edited draft.
+    _write_json(site_dir / "scan-result.original.json", doc)
+    return out_path
+
+
 def main(argv: list[str] | None = None, *, llm_factory: Callable[..., BaseChatModel] = make_llm) -> int:
-    parser = argparse.ArgumentParser(prog="webmcp-forge-draft", description=__doc__)
+    argv = sys.argv[1:] if argv is None else argv
+    if argv and argv[0] in ("prompt", "site", "finish"):   # agent mode: the person's own agent does the model's work
+        from .agent_mode import main as agent_mode_main
+
+        return agent_mode_main(argv)
+    parser = argparse.ArgumentParser(
+        prog="webmcp-forge-draft", description=__doc__,
+        epilog="agent mode (no key; your own agent is the model): webmcp-forge-draft prompt|site|finish --help")
     parser.add_argument("site_map", type=Path, help="path to site-map.json")
     parser.add_argument("--provider", choices=PROVIDERS, default=None,
                         help=PROVIDER_HELP)
@@ -199,29 +245,11 @@ def main(argv: list[str] | None = None, *, llm_factory: Callable[..., BaseChatMo
         return 2
 
     try:
-        site_map = json.loads(args.site_map.read_text("utf-8"))
-    except (OSError, ValueError) as exc:
-        print(f"cannot read site-map: {exc}", file=sys.stderr)
+        site_map, site_map_hash = read_site_map(args.site_map, args.permission)
+    except ValueError as exc:
+        print(str(exc), file=sys.stderr)
         return 2
-    problems = validate_doc("site-map", site_map)
-    if problems:
-        print("invalid site-map:\n" + "\n".join(f"  {p}" for p in problems[:10]), file=sys.stderr)
-        return 2
-    site_map_hash = site_map_sha256(site_map)  # #56: of the file as read, before anything fills it in
     site_id = site_map["scan"]["site_id"]
-    if not SITE_ID_RE.fullmatch(site_id):
-        print(f"invalid site_id {site_id!r}", file=sys.stderr)
-        return 2
-
-    if args.permission:
-        try:
-            record = load_permission(args.permission, site_map["scan"]["target_url"])
-        except PermissionDenied as exc:
-            print(f"bad --permission: {exc}", file=sys.stderr)
-            return 2
-        site_map["scan"]["main_jobs"] = record.get("main_jobs", [])
-        site_map["scan"]["site_kinds"] = record.get("site_kinds", [])  # #428: read by job_checklist.py
-        site_map["scan"]["never_touch"] = record.get("never_touch", [])  # #352: read by account_skips.py
 
     if args.temperature is _UNSET:
         args.temperature = default_temperature(provider)
@@ -247,16 +275,7 @@ def main(argv: list[str] | None = None, *, llm_factory: Callable[..., BaseChatMo
         print(f"conversation saved to {transcript_path}", file=sys.stderr)
         return 1
 
-    doc = run.result.to_json()
-    fill_fallback_selectors(doc, site_map)   # #497: code, never the model
-    position_path_notes(doc, site_map)   # #530
-    fill_id_sources(doc, site_map)   # #612: which read tool gives each id
-    fill_output_schemas(doc, site_map)   # #678: the shape of each api_call's answer, for Chrome's outputSchema
-    if doc.get("rescan_requests"):  # the scanner refuses the list for any other site map
-        doc["rescan_site_map_sha256"] = site_map_hash
-    out_path = _write_json(site_dir / "scan-result.json", doc)
-    # Untouched copy: `webmcp-forge-publish review` compares it with the hand-edited draft.
-    _write_json(site_dir / "scan-result.original.json", doc)
+    out_path = save_draft(run.result.to_json(), site_map, site_map_hash, site_dir)
     # The unit flow has one conversation per step: {"understand": [...], "u1": [...], "merge": [...]}.
     transcript = ({k: _transcript(v) for k, v in run.sections.items()} if run.sections
                   else _transcript(run.messages))

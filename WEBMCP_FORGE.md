@@ -41,7 +41,7 @@ by itself (only `setup` does, and only when you call it).
 |---|---|---|
 | `scan` | `webmcp-forge-scan`: read a site into a site map | no |
 | `explore` | `webmcp-forge-explore`: use a site in Chrome with a model | **yes** |
-| `draft` | `webmcp-forge-draft`: write a draft of tools from a site map | **yes** |
+| `draft` | `webmcp-forge-draft`: write a draft of tools from a site map; `draft prompt`, `draft site` and `draft finish` are agent mode, where your own coding agent is the model (`skills/webmcp-forge/SKILL.md`) | **yes** (agent mode: no) |
 | `replay` | `webmcp-forge-replay`: check each tool of a draft on the site (two calls or two page loads, written to `checks`); with `--repair N` the drafter repairs what failed and it checks again | only `replay --repair` |
 | `review` | `webmcp-forge-publish review`: build the review page | no |
 | `publish` | `webmcp-forge-publish publish`: check a draft, `--approve` writes the manifest | no |

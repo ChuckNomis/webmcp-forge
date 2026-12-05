@@ -21,6 +21,8 @@ uv run webmcp-forge-draft out/<site_id>/site-map.json --provider openai --model 
 - **It needs a model:** a key for OpenAI or Anthropic, any OpenAI-compatible server (Ollama, OpenRouter), or
   AWS access to Bedrock in `eu-north-1` (the default). See "Model providers".
   Every real run so far used OpenAI; the first Bedrock run is #57. See [Setup](#setup).
+- **No key?** Your own coding agent (Claude Code, Codex) can do the model's work with the commands `prompt`, `site`
+  and `finish`. See [Agent mode](#agent-mode-your-own-agent-is-the-model).
 - **It reads** a `site-map.json` from `webmcp-forge-scan` or `webmcp-forge-explore` (and the owner's permission file, `--permission`),
   and **writes** a draft that a person reviews with `webmcp-forge-publish review`. Nothing is published by it.
 - **How a run goes:** [How a run works](#how-a-run-works), then [The unit flow](#the-unit-flow---flow-units-the-default).
@@ -834,6 +836,48 @@ code: search_jobs_by_category_and_region: region enum set from the form's option
 - Tests: `tests/test_flow_editor.py`, `test_select_options_*`, `test_a_valid_restricted_select_subset_is_kept`,
   `test_an_ambiguous_select_link_is_left_alone`, `test_single_flow_sets_select_options_before_validation`,
   `test_unit_flow_sets_select_options_before_validation` and the others after them.
+
+## Agent mode: your own agent is the model
+
+Example: you use Claude Code and have no API key. Give it the skill `skills/webmcp-forge/SKILL.md` (copy the folder
+`skills/webmcp-forge/` into `~/.claude/skills/`, or into `.claude/skills/` of a project) and ask: "make my site at
+http://localhost:3000 agent-ready". The agent runs these commands; it is the model, so no key and no model call of
+this repo are needed:
+
+```bash
+uv run webmcp-forge-draft prompt out/my-site/site-map.json                    # 1. the instructions and the answer's JSON Schema
+uv run webmcp-forge-draft site out/my-site/site-map.json get_form f1          # 2. one read-only tool (repeat)
+uv run webmcp-forge-draft finish out/my-site/answer.json --site-map out/my-site/site-map.json --model claude-code
+# 3. exit 3 lists the errors: the agent fixes answer.json and runs finish again, until exit 0
+```
+
+- **`prompt SITE_MAP [--permission FILE]`** prints a short header (how a tool name becomes a `site` command, and
+  that the answer goes to a file and `finish`), then the single flow's system prompt and first message
+  (`build_messages`), then `DraftResult.model_json_schema()`. With `--permission`, the main jobs are in the text.
+- **`site SITE_MAP TOOL [ID_OR_TEXT] [--page-id P] [--risk R] [--include-quiet] [--offset N]`** runs one of the
+  model's read-only tools (`tools.py`, the same 8000-character cap and `next_offset`) and prints its JSON. The id
+  (`get_page p1`) or the text (`search_site "book"`) is the one positional value. An unknown tool, a missing id, or
+  an option the tool does not take: exit 2.
+- **`finish ANSWER --site-map SITE_MAP [--permission FILE] [--model NAME] [--out DIR]`** reads ANSWER as a
+  `DraftResult` (the draft without `scan`). Then it does what the single flow does after the model: `fix_draft`,
+  `_with_scan` (`scan.model` is NAME, default `agent`; `token_usage` is 0 because the agent's tokens are not counted
+  here), `validate_scan_result`, the shop and checklist notes, and `save_draft` (fallback selectors, position-path
+  notes, id sources, output schemas, the rescan hash, `scan-result.json` and `scan-result.original.json`). It does
+  not run `settle_leftovers`: the agent fixes each error itself.
+
+| `finish` exit | Meaning |
+|---|---|
+| 0 | `scan-result.json` written; no validation errors |
+| 2 | Bad input: the answer is not JSON or cannot be read, the site map or `--permission` is bad |
+| 3 | Errors, printed (at most 40). An answer that does not fit the schema (also one with `scan` or another field that code writes): nothing written. Validator errors: the draft is written with `validation_errors`, so `publish` and `export` refuse it |
+
+A site map file named `prompt`, `site` or `finish` must be given as `./prompt` to the normal command.
+
+Good: the agent gets the same instructions, read tools and checks as a model in key mode. Bad: agent mode is the
+single flow only (not `--flow units`), and the review cannot show what the drafting cost.
+
+Code: `agent_mode.py`; `read_site_map` and `save_draft` in `cli.py` (key mode uses them too). Tests:
+`tests/test_agent_mode.py` (also: each `webmcp-forge-draft` command of the skill runs).
 
 ## Setup
 
@@ -3806,7 +3850,8 @@ code: checklist (shop): no tool get_product (read one product's details); make i
 
 | File | Job |
 |---|---|
-| `cli.py` | The `webmcp-forge-draft` command, options, run settings (`make_llm`), exit codes, writes the draft and the transcript |
+| `cli.py` | The `webmcp-forge-draft` command, options, run settings (`make_llm`), exit codes, writes the draft and the transcript; `read_site_map` and `save_draft`, shared with agent mode; sends `prompt`, `site` and `finish` to `agent_mode.py` |
+| `agent_mode.py` | Agent mode (see "Agent mode: your own agent is the model"): `prompt`, `site` and `finish`, for a coding agent that does the model's work |
 | `agent.py` | The single flow: build the agent, caching, usage counting, the `ValidateDraft` graph step (a `fix` function first, `fix_draft`: account, session and never_touch tools moved to `skipped`, `account_skips.py`, then routes spelled as observed, `route_text.py`, then a form tool's routes from the pages its form was seen on, `form_routes.py`, then no routes for an `api_call` tool that reads nothing from the page, `api_routes.py`, then sibling routes made a family route, `family_routes.py`, then select options from the form, `select_options.py`, then for a whole draft a `code: ` skip per login/logout link it does not name, `auth_skips.py`, a `go_to_login` tool per log-in or sign-up page no tool goes to, `login_pages.py`, and per write task a read-scope explorer run left out, `scope_skips.py`; then validate and one repair round; a `check` function replaces the whole-draft check in the unit flow), `run_to_answer` (one reminder when the model ends without its answer tool), the `max_tokens` stop, Bedrock errors, `AgentError` (with the conversation so far), `number_rescans` (#56) |
 | `leftovers.py` | What code fixes after the last repair round: drops exact duplicates and skips form units no tool sends (`settle_leftovers`, `join_duplicate`; see "What code fixes after the last repair round") |
 | `unit_flow.py` | The unit flow (`--flow units`): understand, one call per unit in parallel (plus one `FlowUnit` per explorer design), merge, final check with per-unit repair; `CoreCachePoint`, the Bedrock cache point after the core rules (#661) |
