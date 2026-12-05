@@ -868,7 +868,7 @@ uv run webmcp-forge-draft finish out/my-site/answer.json --site-map out/my-site/
 | `finish` exit | Meaning |
 |---|---|
 | 0 | `scan-result.json` written; no validation errors |
-| 2 | Bad input: the answer is not JSON or cannot be read, the site map or `--permission` is bad |
+| 2 | Bad input: the answer is not JSON or cannot be read, the site map or `--permission` is bad, or `--out` cannot be written (`cannot write: ...`; the first of the two files can be written already) |
 | 3 | Errors, printed (at most 40). An answer that does not fit the schema (also one with `scan` or another field that code writes): nothing written. Validator errors: the draft is written with `validation_errors`, so `publish` and `export` refuse it |
 
 A site map file named `prompt`, `site` or `finish` must be given as `./prompt` to the normal command.

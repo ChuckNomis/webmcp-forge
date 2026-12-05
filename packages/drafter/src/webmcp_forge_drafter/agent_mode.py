@@ -17,7 +17,7 @@ from typing import Any
 
 from pydantic import ValidationError
 
-from .agent import _with_scan, fix_draft
+from .agent import _run_stamp_cached, _with_scan, fix_draft
 from .cli import read_site_map, save_draft
 from .job_checklist import refresh_checklist_notes
 from .models import DraftResult, ScanResult, TokenUsage
@@ -135,6 +135,7 @@ def _finish(args: argparse.Namespace) -> int:
         return 3
 
     # The tail of run_agent, without settle_leftovers: the agent fixes each error itself.
+    _run_stamp_cached.cache_clear()   # as run_agent: the checkout's stamp is read fresh for each draft
     doc = _with_scan(fix_draft(draft, site_map), site_map, args.model, TokenUsage(input_tokens=0, output_tokens=0))
     errors = validate_scan_result(doc, site_map)
     refresh_shop_notes(doc, site_map)
@@ -185,13 +186,16 @@ def main(argv: list[str]) -> int:
     f.add_argument("--model", default="agent", help="the name to record in scan.model (default: agent)")
     f.add_argument("--out", type=Path, default=Path("out"), help="output directory (default: out)")
 
+    _utf8_output()   # before argparse, which can print a value from the command line
     try:
         args = parser.parse_args(argv)
     except SystemExit as exc:
         return int(exc.code or 0)
-    _utf8_output()
     try:
         return {"prompt": _prompt, "site": _site, "finish": _finish}[args.command](args)
     except ValueError as exc:
         print(str(exc), file=sys.stderr)
+        return 2
+    except OSError as exc:   # for example an --out folder that cannot be written
+        print(f"cannot write: {exc}", file=sys.stderr)
         return 2

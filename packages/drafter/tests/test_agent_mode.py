@@ -135,3 +135,10 @@ def test_every_draft_command_of_the_skill_runs(site_map_file, answer_file, tmp_p
         if argv[0] == "finish":
             argv += ["--out", str(tmp_path / "out")]
         assert main(argv) == 0, (line, capsys.readouterr().err)
+
+
+def test_finish_out_that_cannot_be_written_is_exit_2(site_map_file, answer_file, tmp_path, capsys):
+    blocker = tmp_path / "a-file"
+    blocker.write_text("x", "utf-8")             # --out is a file, so its folder cannot be made
+    assert main(["finish", str(answer_file), "--site-map", str(site_map_file), "--out", str(blocker)]) == 2
+    assert "cannot write" in capsys.readouterr().err
