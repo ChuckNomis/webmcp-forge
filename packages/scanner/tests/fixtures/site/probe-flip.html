@@ -1,0 +1,52 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <title>Probe flip</title>
+</head>
+<body>
+  <main>
+    <h1>Book a table</h1>
+    <!-- Choosing a kind turns the next box into a password box. -->
+    <form id="flip-pw">
+      <label for="kind">Kind</label>
+      <select id="kind" name="kind"><option value="guest">Guest</option><option value="member">Member</option></select>
+      <label for="ref">Reference</label>
+      <input id="ref" name="ref" type="text">
+      <p class="field-error" hidden></p>
+      <button type="submit">Book now</button>
+    </form>
+    <!-- Choosing a plan turns the next box into a card-number box (autocomplete=cc-number). -->
+    <form id="flip-cc">
+      <label for="plan">Plan</label>
+      <select id="plan" name="plan"><option value="basic">Basic</option><option value="plus">Plus</option></select>
+      <label for="token">Token</label>
+      <input id="token" name="token" type="text">
+      <p class="field-error" hidden></p>
+      <button type="submit">Book now</button>
+    </form>
+  </main>
+  <script>
+    const flip = (select, apply) => {
+      select.addEventListener("input", apply);
+      select.addEventListener("change", apply);
+    };
+    flip(document.getElementById("kind"), () => { document.getElementById("ref").type = "password"; });
+    flip(document.getElementById("plan"), () => { document.getElementById("token").setAttribute("autocomplete", "cc-number"); });
+    // Anything typed into these boxes is seen by the site (the test reads it from the server log).
+    for (const id of ["ref", "token"]) {
+      document.getElementById(id).addEventListener("input", (e) => {
+        fetch("/api/typed?f=" + encodeURIComponent(e.target.name)).catch(() => {});
+      });
+    }
+    document.querySelectorAll("form").forEach((form) => {
+      form.addEventListener("submit", (e) => {
+        e.preventDefault();
+        const error = form.querySelector(".field-error");
+        error.textContent = "Reference must be at least 3 characters";
+        error.hidden = false;
+      });
+    });
+  </script>
+</body>
+</html>

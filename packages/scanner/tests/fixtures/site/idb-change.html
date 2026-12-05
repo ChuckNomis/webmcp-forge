@@ -1,0 +1,130 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <title>IndexedDB change</title>
+</head>
+<body>
+  <main>
+    <h1>IndexedDB change</h1>
+    <button type="button" id="place">Place order</button>
+    <a href="/idb-after">Next</a>
+  </main>
+  <script>
+  (function () {
+    "use strict";
+    // An offline-first shop. On the first load it makes two databases:
+    //   "orders" (version 2): store "orders" (auto-increment keys, index by_item) with 2 orders, each
+    //     with a Date and a Blob receipt; store "items" (keyPath "sku", a unique index and a
+    //     multiEntry index) with a Uint8Array, a Map and a key that starts with "$"; store "seq"
+    //     (keyPath "n" and auto-increment); store "odd" with a Date key and an array key.
+    //   "prefs" (version 1): store "kv" and store "log" (auto-increment; key 3 was deleted, so the
+    //     next key is 4 or more, not 3).
+    // Place order adds a third order (?nochange=1: it only tries to send it). Each load sends a
+    // queued third order a little later, and reports what it sees with a GET /api/idb-seen.
+    // ?big=1: 6000 more records in "orders"/"bulk"; ?big=bytes: 3 records of 2.5 MB of text.
+    // ?view=1: one more store "views" holding a typed-array view of a larger buffer.
+    // ?alias=1: one more store "aliases" whose record holds the same object twice.
+    var q = new URLSearchParams(location.search);
+    var big = q.get("big");
+    function req(r) { return new Promise(function (ok, no) { r.onsuccess = function () { ok(r.result); }; r.onerror = function () { no(r.error); }; }); }
+    function openOrders() {
+      return new Promise(function (ok, no) {
+        var r = indexedDB.open("orders", 2);
+        r.onupgradeneeded = function () {
+          var db = r.result;
+          var orders = db.createObjectStore("orders", { autoIncrement: true });
+          orders.createIndex("by_item", "item");
+          orders.add({ item: "lamp", at: new Date(1700000000000), receipt: new Blob(["paid 25"], { type: "text/plain" }) });
+          orders.add({ item: "chair", at: new Date(1700000100000), receipt: new Blob(["paid 140"], { type: "text/plain" }) });
+          var items = db.createObjectStore("items", { keyPath: "sku" });
+          items.createIndex("by_name", "name", { unique: true });
+          items.createIndex("tags", "tags", { multiEntry: true });
+          items.add({ sku: "A1", name: "Lamp", tags: ["light", "desk"], bytes: new Uint8Array([1, 2, 3]),
+                      extra: new Map([["a", 1]]), "$weird": { "$date": 5 } });
+          var seq = db.createObjectStore("seq", { keyPath: "n", autoIncrement: true });
+          seq.add({ v: "a" }); seq.add({ v: "b" });
+          var odd = db.createObjectStore("odd");
+          odd.put("by date", new Date(5)); odd.put("by array", ["a", 1]);
+          if (q.get("view")) {  // a Uint8Array that sees 3 bytes of an 8-byte buffer
+            db.createObjectStore("views").put(new Uint8Array(new ArrayBuffer(8), 2, 3), "part");
+          }
+          if (q.get("alias")) {  // one object used twice in one record: as a value and as a Map key
+            var x = { id: 1 };
+            db.createObjectStore("aliases").put({ ref: x, map: new Map([[x, "works"]]) }, "a");
+          }
+          if (big) {
+            var bulk = db.createObjectStore("bulk");
+            if (big === "bytes") { var s = new Array(2500001).join("x"); for (var i = 0; i < 3; i++) bulk.put(s, i); }
+            else { for (var j = 0; j < 6000; j++) bulk.put({ n: j }, j); }
+          }
+        };
+        r.onsuccess = function () { ok(r.result); };
+        r.onerror = function () { no(r.error); };
+      });
+    }
+    function openPrefs() {
+      return new Promise(function (ok, no) {
+        var r = indexedDB.open("prefs", 1);
+        r.onupgradeneeded = function () {
+          var db = r.result;
+          db.createObjectStore("kv").put("dark", "theme");
+          var log = db.createObjectStore("log", { autoIncrement: true });
+          log.add("one"); log.add("two"); log.add("three"); log.delete(3);
+        };
+        r.onsuccess = function () { ok(r.result); };
+        r.onerror = function () { no(r.error); };
+      });
+    }
+    async function enc(v) {
+      if (v instanceof Date) return { "$date": v.getTime() };
+      if (v instanceof Blob) return { "$blob": await v.text(), type: v.type };
+      if (v instanceof Uint8Array) return { "$u8": Array.from(v) };
+      if (v instanceof Map) return { "$map": Array.from(v.entries()) };
+      if (Array.isArray(v)) { var a = []; for (var i = 0; i < v.length; i++) a.push(await enc(v[i])); return a; }
+      if (v && typeof v === "object") { var o = {}; for (var k of Object.keys(v)) o[k] = await enc(v[k]); return o; }
+      return v;
+    }
+    async function report(db) {
+      var out = { version: db.version, stores: {} };
+      for (var name of Array.from(db.objectStoreNames)) {
+        var s = db.transaction(name, "readonly").objectStore(name);
+        var shape = { keyPath: s.keyPath, autoIncrement: s.autoIncrement,
+          indexes: Array.from(s.indexNames).map(function (n) { var x = s.index(n); return [n, x.keyPath, x.unique, x.multiEntry]; }) };
+        var keysReq = s.getAllKeys(), valuesReq = s.getAll();
+        var keys = await req(keysReq);
+        var values = await req(valuesReq);
+        var recs = [];
+        for (var i = 0; i < keys.length; i++) recs.push([await enc(keys[i]), await enc(values[i])]);
+        shape.records = recs;
+        out.stores[name] = shape;
+      }
+      return out;
+    }
+    async function start() {
+      var orders = await openOrders();
+      var prefs = await openPrefs();
+      // The next key of the untouched store "log": a rebuild would start it after the highest key (3).
+      var tx = prefs.transaction("log", "readwrite");
+      var next = await req(tx.objectStore("log").add("probe"));
+      tx.objectStore("log").delete(next);
+      var all = await req(orders.transaction("orders", "readonly").objectStore("orders").getAll());
+      if (all.length > 2) setTimeout(function () { fetch("/api/queued-order", { method: "POST", body: "{}" }).catch(function () {}); }, 1200);
+      if (big) return;
+      var lamp = await req(orders.transaction("items", "readonly").objectStore("items").index("by_name").get("Lamp"));
+      var seen = { orders: await report(orders), prefs: await report(prefs), next_log_key: next, lamp: lamp && lamp.sku };
+      fetch("/api/idb-seen?d=" + encodeURIComponent(JSON.stringify(seen))).catch(function () {});
+    }
+    start();
+    document.getElementById("place").addEventListener("click", function () {
+      if (q.get("nochange") !== "1") {
+        openOrders().then(function (db) {
+          db.transaction("orders", "readwrite").objectStore("orders").add({ item: "desk", at: new Date() });
+        });
+      }
+      fetch("/api/queued-order", { method: "POST", body: "{}" }).catch(function () {});
+    });
+  })();
+  </script>
+</body>
+</html>

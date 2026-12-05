@@ -1,0 +1,14 @@
+<!doctype html>
+<html lang="en">
+<head><meta charset="utf-8"><title>Slow draw</title></head>
+<body>
+  <div id="app"><p>Loading</p></div>
+  <script>
+    // Longer than the 3 s short-timer wait, so only the "has the page drawn" wait can catch it.
+    setTimeout(function () {
+      document.getElementById("app").innerHTML =
+        '<h1>Drawn late</h1><a href="/checkout">Go to checkout</a><p>' + "Content. ".repeat(20) + '</p>';
+    }, 3500);
+  </script>
+</body>
+</html>

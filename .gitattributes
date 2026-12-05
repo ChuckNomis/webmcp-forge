@@ -1,0 +1,14 @@
+# The bash wrapper must keep LF even where core.autocrlf=true (CRLF breaks `#!/usr/bin/env bash`).
+/webmcp-forge text eol=lf
+/webmcp-forge.ps1 text eol=lf
+# cmd needs CRLF.
+/webmcp-forge.cmd text eol=crlf
+/wmf text eol=lf
+/wmf.ps1 text eol=lf
+/wmf.cmd text eol=crlf
+# The loader is uploaded to the CDN from the working tree (`webmcp-forge-publish upload-loader`, #40, refuses CRLF): LF, the bytes
+# its size budget measures (#396) and its integrity hash covers.
+/loader/webmcp-forge-loader.js text eol=lf
+# #719: the loader's source; `webmcp-forge-publish build-loader` refuses CRLF in it.
+/loader/src/*.js text eol=lf
+/loader/webmcp-forge.js text eol=lf

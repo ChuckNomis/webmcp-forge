@@ -1,0 +1,30 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <title>Probe input post</title>
+</head>
+<body>
+  <main>
+    <h1>Leave a note</h1>
+    <!-- Each keystroke is checked by the server (POST /api/check). The error the page then shows
+         is the answer of that check, so during a dry probe it is about the refused send. -->
+    <form id="note">
+      <label for="who">Your name</label>
+      <input id="who" name="who" type="text">
+      <p class="field-error" hidden></p>
+      <button type="submit">Save note</button>
+    </form>
+  </main>
+  <script>
+    const form = document.getElementById("note");
+    const error = form.querySelector(".field-error");
+    form.who.addEventListener("input", () => {
+      fetch("/api/check", { method: "POST", body: form.who.value }).catch(() => {});
+      error.textContent = "Name must be at least 9 characters";
+      error.hidden = false;
+    });
+    form.addEventListener("submit", (e) => { e.preventDefault(); });
+  </script>
+</body>
+</html>

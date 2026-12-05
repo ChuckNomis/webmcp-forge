@@ -1,0 +1,14 @@
+[
+  {"tool": "get_featured_menu", "page": "/", "note": "a plain read, no input"},
+  {"tool": "suggest_menu_items", "page": "/menu", "args": {"q": "pizza"}, "note": "a read that needs the /menu page"},
+  {"tool": "search_menu", "page": "/menu", "args": {"q": "soup"}, "note": "a form: the page changes after the submit"},
+  {"tool": "get_faq_tab", "page": "/faq", "args": {"tab": "Ordering"}},
+  {"tool": "find_locations_by_city", "page": "/locations", "args": {"city": "Tel Aviv"},
+   "note": "a GET the draft marks consequential, so the loader asks Allow? first; the plan answers yes"},
+  {"tool": "join_waitlist", "page": "/reserve", "args": {"name": "Sample Name", "phone": "0500000000", "party_size": 2},
+   "note": "the waitlist: a write, so it needs --allow-writes"},
+  {"tool": "quick_order_usual", "page": "/lab/one-click",
+   "note": "a quick order (the loader asks Allow?; the plan answers yes, on localhost with --allow-writes)"},
+  {"tool": "clear_order_history", "page": "/lab/buttons", "cleanup": true,
+   "note": "clean-up: runs at the end, even if a tool before it failed"}
+]

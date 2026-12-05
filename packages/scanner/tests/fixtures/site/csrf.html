@@ -1,0 +1,19 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <meta name="csrf-token" content="SECRETVALUE1234">
+  <title>Profile</title>
+</head>
+<body>
+  <h1>Profile</h1>
+  <!-- The server also sets the cookie XSRF-TOKEN=SECRETVALUE5678 on this page. -->
+  <form method="post" action="/api/save">
+    <input type="hidden" name="_token" value="SECRETVALUE9999">
+    <input type="hidden" name="return_to" value="/profile">
+    <label>Display name <input type="text" name="display_name"></label>
+    <button type="submit">Save</button>
+  </form>
+</body>
+</html>

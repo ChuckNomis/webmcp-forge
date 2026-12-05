@@ -1,0 +1,31 @@
+{
+  "description": "The default jobs for each site kind (#428): a tool name and what it does. The agent writes a review note for each job of the site's kinds that no tool has; the explorer plans from it when the owner gives no main_jobs. Not here, on purpose: a tool that places the order or touches payment data (#414), get_ucp_profile (needs a server file), order history behind a login.",
+  "all": [
+    {"tool": "search_site", "job": "search the site"},
+    {"tool": "get_business_info", "job": "read the business details (name, address, phone, hours)"},
+    {"tool": "get_policies", "job": "read the policies (shipping, returns, privacy, terms)"}
+  ],
+  "shop": [
+    {"tool": "search_catalog", "job": "search the products"},
+    {"tool": "get_product", "job": "read one product's details"},
+    {"tool": "get_cart", "job": "read the cart"},
+    {"tool": "update_cart", "job": "add, change or remove cart lines"},
+    {"tool": "proceed_to_checkout", "job": "go to the checkout (stops before payment)"},
+    {"tool": "get_checkout", "job": "read the checkout"},
+    {"tool": "update_checkout", "job": "fill or change the checkout (never the payment)"},
+    {"tool": "get_order_status", "job": "read the status of an order"}
+  ],
+  "booking": [
+    {"tool": "list_services", "job": "list what can be booked"},
+    {"tool": "get_availability", "job": "read the free times"},
+    {"tool": "create_booking", "job": "make a booking"},
+    {"tool": "start_order", "job": "choose what to book or buy and how many, and go on up to the payment page (stops before payment)"},
+    {"tool": "get_booking", "job": "read a booking"},
+    {"tool": "cancel_booking", "job": "cancel a booking"}
+  ],
+  "content": [
+    {"tool": "list_events", "job": "list the events"},
+    {"tool": "get_page", "job": "read one content page"},
+    {"tool": "find_form", "job": "find the form for a request"}
+  ]
+}

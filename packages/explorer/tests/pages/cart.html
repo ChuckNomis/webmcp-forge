@@ -1,0 +1,35 @@
+<!doctype html>
+<html><head><meta charset="utf-8"><title>Cart</title></head>
+<body>
+<!-- #161: shaped like homestore.co.il. The "+" button's own script changes the quantity box and
+     fires change (not typing); recommendation cards with a second add button arrive later. -->
+<main>
+  <product-form class="buy">
+    <form action="/cart/add" onsubmit="return false">
+      <button type="button" name="minus">-</button>
+      <input id="Quantity-1" type="number" name="quantity" value="1">
+      <button type="button" name="plus">+</button>
+      <button type="submit" name="add" class="buy__submit">Add to cart</button>
+    </form>
+  </product-form>
+  <ul id="recs"></ul>
+</main>
+<script>
+  var box = document.getElementById('Quantity-1');
+  document.querySelector('button[name=plus]').addEventListener('click', function () {
+    box.value = String(Number(box.value) + 1);
+    box.dispatchEvent(new Event('input', { bubbles: true }));
+    box.dispatchEvent(new Event('change', { bubbles: true }));
+  });
+  // What a lazy "recommendations" section does after the page settled.
+  window.addRecommendations = function (n) {
+    var ul = document.getElementById('recs');
+    for (var i = 0; i < n; i++) {
+      var li = document.createElement('li');
+      li.innerHTML = '<product-form><form action="/cart/add" onsubmit="return false">' +
+        '<button type="submit" name="add" class="rec__add">Add</button></form></product-form>';
+      ul.appendChild(li);
+    }
+  };
+</script>
+</body></html>

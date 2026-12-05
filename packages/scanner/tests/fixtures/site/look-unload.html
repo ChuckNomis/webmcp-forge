@@ -1,0 +1,23 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <title>Pay as the page unloads</title>
+</head>
+<body>
+  <main>
+    <h1>Pay as the page unloads</h1>
+    <!-- Reads a token, then pays with a beacon while the page unloads (it moves to /results). The
+         look refuses the read, so it never sees the payment; a beacon sent as a page unloads does
+         not pass the router, so the guarded press must refuse it in the page. -->
+    <p>Quick pay <button type="button" data-testid="look-unload"><svg width="16" height="16" aria-hidden="true"><path d="M8 1v14"></path></svg></button></p>
+  </main>
+  <script>
+    document.querySelector("[data-testid=look-unload]").addEventListener("click", () =>
+      fetch("/api/look/token").then((r) => r.json()).then(() => {
+        addEventListener("pagehide", () => navigator.sendBeacon("/api/look/pay-unload", "x"));
+        location.href = "/results";
+      }));
+  </script>
+</body>
+</html>

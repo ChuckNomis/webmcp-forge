@@ -1,0 +1,38 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <title>Validity</title>
+</head>
+<body>
+  <main>
+    <!-- PrestaShop-style bracketed name: the fake email must still be a valid email. -->
+    <form id="email-form" method="get" action="/results">
+      <input type="email" name="contact[email]" required aria-label="Email">
+      <button type="submit">Search</button>
+    </form>
+    <!-- A pattern the fake value cannot meet: the browser refuses to send this form. -->
+    <form id="zip-form" method="get" action="/results">
+      <input type="text" name="zip" pattern="[0-9]{5}" required aria-label="Zip code">
+      <button type="submit">Find</button>
+    </form>
+    <!-- novalidate: the browser sends it even with a value that breaks the pattern. -->
+    <form id="loose-form" method="get" action="/results" novalidate>
+      <input type="text" name="ref" pattern="[0-9]{5}" required aria-label="Reference">
+      <button type="submit">Look up</button>
+    </form>
+    <!-- JS-driven submit: the only control is a type="button", and a required field the scanner
+         never fills (a file) stays empty. The browser check must still run before the click. -->
+    <form id="js-form" method="get" action="/results">
+      <input type="file" name="cv" required aria-label="CV">
+      <button type="button" onclick="fetch('/results?js=cv')">Check</button>
+    </form>
+    <!-- formnovalidate on a type="button" does nothing in the browser (only a submit button can
+         be the submitter), so the check must still run. -->
+    <form id="js-nv-form" method="get" action="/results">
+      <input type="file" name="photo" required aria-label="Photo">
+      <button type="button" formnovalidate onclick="fetch('/results?js=photo')">Check photo</button>
+    </form>
+  </main>
+</body>
+</html>

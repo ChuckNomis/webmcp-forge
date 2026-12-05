@@ -1,0 +1,25 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <title>Rescan two forms</title>
+</head>
+<body>
+  <main>
+    <h1>Two forms and a search</h1>
+    <form id="newsletter" method="post" action="/api/rescan-newsletter">
+      <label>Email <input type="email" name="email" required></label>
+      <button type="submit">Join</button>
+    </form>
+    <form id="feedback" method="post" action="/api/rescan-feedback">
+      <label>Comment <input type="text" name="comment" required></label>
+      <button type="submit">Send feedback</button>
+    </form>
+    <form id="search" method="get" action="/rescan-results">
+      <label>Find <input type="search" name="q"></label>
+      <button type="submit">Search</button>
+    </form>
+    <button id="more" type="button" onclick="fetch('/api/rescan-click', {method: 'POST'})">More</button>
+  </main>
+</body>
+</html>

@@ -1,0 +1,19 @@
+<!doctype html>
+<html lang="en">
+<head><meta charset="utf-8"><title>Late form after submit</title></head>
+<body>
+  <main>
+    <h1>Late work after submit</h1>
+    <form id="find" method="get" action="/late-after-submit">
+      <label>Search <input type="text" name="q"></label>
+      <button type="submit">Search</button>
+    </form>
+  </main>
+  <script>
+    document.getElementById("find").addEventListener("submit", function (e) {
+      e.preventDefault();
+      setTimeout(function () { fetch("/late-after-submit?late=1"); }, 1500);
+    });
+  </script>
+</body>
+</html>

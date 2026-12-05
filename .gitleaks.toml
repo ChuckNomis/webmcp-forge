@@ -1,0 +1,14 @@
+[extend]
+useDefault = true
+
+# Fake values in tests of the redaction and secret rules (scanner, explorer, runtime and validator tests). Only these
+# exact values are allowed, so any other key is found in every file. (A path list would allow a whole file: gitleaks
+# 8.30 did not apply condition = "AND" to it.) Keep the list narrow.
+[[allowlists]]
+description = "Fake request-body, password, token and key values in redaction and secret-pattern tests"
+regexes = [
+  '''^Zq9-DISTINCT-pw$''', '''^a8Fk2LmQ9xZ7pW3nB6vR1tY$''', '''^Zq81LmQ9xZ7pW3nB6vR1tYk$''', '''^aB3dE5gH7jK9mN1pQ3sT5v$''',
+  '''^same-pass-12345678$''', '''^5-placeholders$''', '''^csrf-canary-123456$''', '''^second-pass-654321$''',
+  '''^sk_live_AbCdEf1234567890abcd$''', '''^sk_live_AbCdEfGhIjKlMnOpQrSt$''', '''^Pw-Secret-9137$''',
+  '''^b8ec319b3223d97c6d5307f2ca6663db$''',
+]

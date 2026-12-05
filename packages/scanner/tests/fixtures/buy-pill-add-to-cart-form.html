@@ -1,0 +1,15 @@
+<!-- Hand-written in the shape of a Shopify theme's product form (#169): the submit has the class
+     pdp-buy-pill__submit (it contains "buy"), but it only adds to the cart. -->
+<form method="post" action="/cart/add" id="product-form-main" accept-charset="UTF-8" class="form" enctype="multipart/form-data" novalidate="novalidate" data-type="add-to-cart-form"><input type="hidden" name="form_type" value="product" /><input type="hidden" name="utf8" value="✓" />
+  <input type="hidden" name="properties[_shipping_type]" value="A1">
+  <input type="hidden" name="id" value="1000001" disabled>
+  <div class="pdp-buy-pill" data-pdp-buy>
+    <button class="pdp-buy-pill__step" type="button" name="minus" data-pdp-step="down" aria-label="הפחתת כמות מ-סבון כלים"></button>
+    <button type="submit" name="add" class="pdp-buy-pill__submit" data-mczr="customize_button"><span class="pdp-buy-pill__label">הוסף לסל
+</span>
+      <b class="pdp-buy-pill__qty" data-pdp-qty-display>1</b>
+      <span class="loading-overlay__spinner hidden"></span>
+    </button>
+    <button class="pdp-buy-pill__step" type="button" name="plus" data-pdp-step="up" aria-label="הוספת כמות מ-סבון כלים"></button>
+    <input class="pdp-buy-pill__input visually-hidden" type="number" name="quantity" id="Quantity-main" min="1" value="1" data-pdp-qty-input aria-hidden="true" tabindex="-1">
+  </div><input type="hidden" name="product-id" value="2000002" /><input type="hidden" name="section-id" value="main" /></form>

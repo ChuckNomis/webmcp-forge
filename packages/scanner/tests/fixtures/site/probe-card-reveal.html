@@ -1,0 +1,38 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <title>Probe card reveal</title>
+</head>
+<body>
+  <main>
+    <h1>Leave a note</h1>
+    <!-- Typing a name adds a card number field: the form is never clicked after that. A click
+         would show up as GET /api/card-form-clicked (a read, so the scanner lets it through). -->
+    <form id="note">
+      <label for="who">Your name</label>
+      <input id="who" name="who" type="text">
+      <p class="field-error" hidden></p>
+      <button type="submit">Save note</button>
+    </form>
+  </main>
+  <script>
+    const form = document.getElementById("note");
+    form.who.addEventListener("input", () => {
+      if (form.querySelector("[name=card_number]")) return;
+      const label = document.createElement("label");
+      label.innerHTML = 'Card number <input type="text" name="card_number">';
+      form.insertBefore(label, form.querySelector("button"));
+    });
+    form.addEventListener("submit", (e) => {
+      e.preventDefault();
+      fetch("/api/card-form-clicked");
+      if (form.who.value.length < 3) {
+        const error = form.querySelector(".field-error");
+        error.textContent = "Name must be at least 3 characters";
+        error.hidden = false;
+      }
+    });
+  </script>
+</body>
+</html>

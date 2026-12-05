@@ -1,0 +1,39 @@
+[project]
+name = "webmcp-forge-explorer"
+version = "0.1.0"
+requires-python = ">=3.14"
+license = "Apache-2.0"
+dependencies = [
+  "playwright>=1.49",
+  "webmcp-forge-scanner",
+  "webmcp-forge-schema",
+  "webmcp-forge-drafter",
+  "langgraph>=1.2",
+  "langchain>=1.0",
+  "langchain-mcp-adapters",
+  "langgraph-checkpoint-sqlite",
+  "aiosqlite>=0.22",
+]
+
+[project.scripts]
+webmcp-forge-explore = "webmcp_forge_explorer.cli:main"
+webmcp-forge-replay = "webmcp_forge_explorer.replay_cli:main"
+
+[tool.uv.sources]
+webmcp-forge-schema = { workspace = true }
+webmcp-forge-scanner = { workspace = true }
+webmcp-forge-drafter = { workspace = true }
+
+[build-system]
+requires = ["hatchling"]
+build-backend = "hatchling.build"
+
+[tool.hatch.build.targets.wheel]
+packages = ["src/webmcp_forge_explorer"]
+
+[tool.pytest.ini_options]
+testpaths = ["tests"]
+markers = [
+  "browser: tests that launch a real Chromium",
+  "mcp: tests that start chrome-devtools-mcp (opt-in, EXPLORER_MCP=1)",
+]

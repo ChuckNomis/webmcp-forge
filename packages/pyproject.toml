@@ -1,0 +1,21 @@
+[project]
+name = "webmcp-forge-packages"
+version = "0.1.0"
+requires-python = ">=3.14"
+license = "Apache-2.0"
+
+[tool.uv.workspace]
+members = ["schema", "scanner", "drafter", "loader-tests", "publish", "explorer", "drift", "run"]
+
+[tool.uv.sources]
+webmcp-forge-schema = { workspace = true }
+webmcp-forge-scanner = { workspace = true }
+webmcp-forge-drafter = { workspace = true }
+webmcp-forge-loader-tests = { workspace = true }
+webmcp-forge-publish = { workspace = true }
+webmcp-forge-explorer = { workspace = true }
+webmcp-forge-drift = { workspace = true }
+webmcp-forge-run = { workspace = true }
+
+[dependency-groups]
+dev = ["pytest>=8", "cryptography", "webmcp-forge-schema", "webmcp-forge-scanner", "webmcp-forge-drafter", "webmcp-forge-loader-tests", "webmcp-forge-publish", "webmcp-forge-explorer", "webmcp-forge-drift", "webmcp-forge-run"]

@@ -1,0 +1,23 @@
+version: 2
+updates:
+  - package-ecosystem: github-actions
+    directory: /
+    schedule:
+      interval: weekly
+    # Wait a week before proposing a new release, so a hijacked version is usually caught first.
+    cooldown:
+      default-days: 7
+    groups:
+      actions:
+        patterns: ["*"]
+  # The product's Python packages (packages/uv.lock: Playwright, LangChain, LangGraph, the OpenAI and AWS clients).
+  # The demo sites get only security alerts and security PRs, not version updates (#395).
+  - package-ecosystem: uv
+    directory: /packages
+    schedule:
+      interval: weekly
+    cooldown:
+      default-days: 7
+    groups:
+      python:
+        patterns: ["*"]

@@ -1,0 +1,39 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <title>Dry native more</title>
+</head>
+<body>
+  <main>
+    <h1>More forms</h1>
+    <!-- The button overrides the form's address and method; fields named "action" and "method"
+         shadow form.action and form.method. The real request is POST /api/book5. -->
+    <form id="shadow" method="get" action="/api/wrong">
+      <label>Action <input type="text" name="action"></label>
+      <label>Method <input type="text" name="method"></label>
+      <label>Who <input type="text" name="who"></label>
+      <button formaction="/api/book5" formmethod="post">Book now</button>
+    </form>
+    <!-- method=dialog closes the dialog; nothing is sent. -->
+    <dialog open>
+      <form id="dlg" method="dialog">
+        <label>Note <input type="text" name="note"></label>
+        <button>Confirm</button>
+      </form>
+    </dialog>
+    <!-- A multipart form: its text field is kept, the file field only by its name (#730). -->
+    <form id="multi" method="post" enctype="multipart/form-data" action="/api/upload">
+      <label>Who <input type="text" name="who"></label>
+      <input type="hidden" name="note" value="line1&#10;line2">  <!-- Chrome sends line1 CR LF line2 -->
+      <button>Book now</button>
+      <input type="file" name="cv" aria-label="CV">  <!-- after the button: the open dialog above covers a lower button -->
+    </form>
+    <!-- The answer would open in a new tab. -->
+    <form id="newtab" method="post" action="/api/book6">
+      <label>Who <input type="text" name="who"></label>
+      <button formtarget="_blank">Book now</button>
+    </form>
+  </main>
+</body>
+</html>

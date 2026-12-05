@@ -1,0 +1,55 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <title>Submit ids</title>
+</head>
+<body>
+  <main>
+    <h1>Talk to sales</h1>
+    <!-- A JS form (no method): picking a region loads the offices, typing a name asks for
+         suggestions a moment later; only the submit posts the lead (then reads the count). -->
+    <form id="lead">
+      <label>Name <input type="text" name="name"></label>
+      <label>Region <select name="region">
+        <option value="">Choose a region</option>
+        <option value="emea">EMEA</option>
+        <option value="apac">APAC</option>
+      </select></label>
+      <button type="submit">Send</button>
+    </form>
+    <!-- A native GET form: typing asks for suggestions; the submit is a page load, and the
+         page it loads reads its own data. -->
+    <form id="find" method="get" action="/submit-ids-done">
+      <label>Find <input type="text" name="q"></label>
+      <button type="submit">Search</button>
+    </form>
+    <!-- A JS form whose suggestion waits 450 ms after typing (longer than the scanner's 300 ms
+         settle grace). -->
+    <form id="slow">
+      <label>Topic <input type="text" name="topic"></label>
+      <button type="submit">Ask</button>
+    </form>
+    <!-- A JS form whose button is enabled only 3.5 s after typing; an autosave runs at 3 s, while
+         the click still waits for the button. -->
+    <form id="later">
+      <label>Note <input type="text" name="memo"></label>
+      <button type="submit" disabled>Save</button>
+    </form>
+    <!-- While the click waits for Send (enabled 3.5 s after typing), a page timer at 3 s calls
+         click() on another control, which reads /api/other: a synthetic click, not the submit. -->
+    <form id="timer">
+      <label>Remark <input type="text" name="remark"></label>
+      <button type="submit" disabled>Send remark</button>
+    </form>
+    <button type="button" id="other">Refresh tips</button>
+    <!-- While the click waits for Send (enabled 3.5 s after typing), a page timer at 3 s calls
+         every __webmcp_forge_* function it finds with a time 900 ms in the future, then reads /api/forged. -->
+    <form id="forge">
+      <label>Comment <input type="text" name="comment_text"></label>
+      <button type="submit" disabled>Send comment</button>
+    </form>
+  </main>
+  <script src="/app.js"></script>
+</body>
+</html>

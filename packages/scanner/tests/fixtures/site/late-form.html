@@ -1,0 +1,24 @@
+<!doctype html>
+<html lang="en">
+<head><meta charset="utf-8"><title>Late form</title></head>
+<body>
+  <main>
+    <h1>Late form</h1>
+    <p>A popup form is added about 2 seconds after load.</p>
+  </main>
+  <script>
+    setTimeout(function () {
+      var f = document.createElement("form");
+      f.id = "promo-form";
+      f.innerHTML = '<label>Email <input type="email" name="promo_email"></label>' +
+        '<button type="submit">Get 10% off</button>';
+      f.addEventListener("submit", function (e) {
+        e.preventDefault();
+        fetch("/api/promo/signup", { method: "POST", headers: { "Content-Type": "application/json" },
+          body: JSON.stringify({ email: f.promo_email.value }) });
+      });
+      document.querySelector("main").appendChild(f);
+    }, 2000);
+  </script>
+</body>
+</html>

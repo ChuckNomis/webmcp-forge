@@ -1,0 +1,368 @@
+﻿"""The LLM loop: explore the site-map with read-only tools, return a draft, add `scan`, validate, repair once."""
+
+from __future__ import annotations
+
+import functools
+from collections.abc import Callable
+from dataclasses import dataclass, field
+from typing import Any, Literal, NotRequired
+
+from botocore.exceptions import BotoCoreError, ClientError
+from langchain.agents import create_agent
+from langchain.agents.middleware import AgentMiddleware, AgentState, hook_config
+from langchain.agents.structured_output import ToolStrategy
+from langchain_aws.middleware import BedrockPromptCachingMiddleware
+from langchain_core.language_models.chat_models import BaseChatModel
+from langchain_core.messages import AIMessage, BaseMessage, HumanMessage
+from langgraph.errors import GraphRecursionError
+from openai import OpenAIError
+
+from webmcp_forge_schema.code_stamp import code_stamp
+from webmcp_forge_schema.sites import endpoint_allowlist_for
+
+from .account_skips import fix_answer_account_skips
+from .auth_draft import add_auth, add_csrf
+from .auth_skips import fix_answer_auth_skips
+from .login_pages import fix_answer_go_to_login
+from .scope_skips import fix_answer_scope_skips
+from .api_routes import fix_answer_api_routes
+from .family_routes import fix_answer_families
+from .form_routes import fix_answer_form_routes
+from .leftovers import settle_leftovers
+from .job_checklist import refresh_checklist_notes
+from .shop_names import refresh_shop_notes
+from .unsent_forms import fix_answer_unsent_forms
+from .models import DraftResult, ScanResult, TokenUsage
+from .prompts import build_messages, system_prompt
+from .route_text import fix_answer_routes
+from .schema_gen import fill_array_items
+from .select_options import fix_answer
+from .site_index import SiteIndex
+from .tools import make_tools
+from .prompts import main_jobs
+from .repeated_reads import join_repeated_reads
+from .validate import CODE_NOTE, validate_scan_result
+
+# Tool exploration plus a few tool rounds for the structured response.
+RECURSION_LIMIT = 100
+MAX_TOKENS_ERROR = "model output was cut at max_tokens; raise --max-tokens"
+MAX_RESCANS = 10  # the schema's maxItems for rescan_requests (#56)
+MAX_EXPLORE = 5   # explore experiments in the whole draft (#438): each unit of --flow units may ask for some
+
+
+def number_rescans(asks: list[dict[str, Any]]) -> tuple[list[dict[str, Any]], int]:
+    """#56: the model's rescan requests with ids r1, r2, ... (one per kind + target, at most
+    MAX_RESCANS and at most MAX_EXPLORE of kind explore, the first ones kept) and how many were
+    dropped for the caps."""
+    seen: set[tuple] = set()
+    unique, extra = [], 0
+    for a in asks:
+        key = (a["kind"], tuple(sorted(a["target"].items())))
+        if key in seen:
+            continue
+        seen.add(key)
+        if a["kind"] == "explore" and sum(u["kind"] == "explore" for u in unique) >= MAX_EXPLORE:
+            extra += 1
+            continue
+        unique.append(a)
+    return [{"id": f"r{i}", **a} for i, a in enumerate(unique[:MAX_RESCANS], 1)], max(len(unique) - MAX_RESCANS, 0) + extra
+
+
+class AgentError(RuntimeError):
+    """The agent could not produce a draft (no DraftResult call, step limit, cut output, Bedrock error).
+
+    `messages` is the conversation up to the failure, so a failed (paid) run can still be debugged.
+    """
+
+    def __init__(self, message: str, messages: list[BaseMessage] | None = None,
+                 sections: dict[str, list[BaseMessage]] | None = None) -> None:
+        super().__init__(message)
+        self.messages: list[BaseMessage] = list(messages or [])
+        # Unit flow: every conversation so far, by step ("understand", "u1", ...).
+        self.sections: dict[str, list[BaseMessage]] = dict(sections or {})
+
+
+@dataclass
+class AgentRun:
+    result: ScanResult
+    errors: list[str]
+    repairs: int
+    usage: TokenUsage
+    messages: list[BaseMessage]
+    # Unit flow only: one conversation per step ("understand", "u1" ... "uN", "merge").
+    sections: dict[str, list[BaseMessage]] = field(default_factory=dict)
+
+
+def _usage(messages: list[BaseMessage]) -> tuple[int, int, int, int]:
+    """Running totals over a whole history: input, output, cache-read and cache-write tokens."""
+    tokens_in = tokens_out = cache_read = cache_write = 0
+    for message in messages:
+        if isinstance(message, AIMessage) and message.usage_metadata:
+            meta = message.usage_metadata
+            tokens_in += meta.get("input_tokens", 0)
+            tokens_out += meta.get("output_tokens", 0)
+            details = meta.get("input_token_details") or {}
+            cache_read += details.get("cache_read", 0) or 0
+            cache_write += details.get("cache_creation", 0) or 0
+    return tokens_in, tokens_out, cache_read, cache_write
+
+
+def _cut_at_max_tokens(state: dict[str, Any]) -> bool:
+    """True when the newest model answer stopped at max_tokens and gave no usable draft."""
+    if state.get("structured_response") is not None:
+        return False
+    last_ai = next((m for m in reversed(state["messages"]) if isinstance(m, AIMessage)), None)
+    if last_ai is None:
+        return False
+    meta = last_ai.response_metadata
+    # Bedrock / OpenAI chat completions / OpenAI Responses API
+    return (meta.get("stopReason") == "max_tokens" or meta.get("finish_reason") == "length"
+            or (meta.get("status") == "incomplete"
+                and (meta.get("incomplete_details") or {}).get("reason") == "max_output_tokens"))
+
+
+def fix_draft(answer: Any, site_map: dict[str, Any]) -> Any:
+    """Code's fixes to the model's answer before it is checked: routes spelled the way the site map
+    has them (route_text.py), then a form tool with no available_on gets the routes of the pages where
+    its form was seen (form_routes.py, #442), then an api_call tool that reads nothing from the page
+    loses its available_on, so it is offered on every page (api_routes.py, #325), then a form tool's sibling routes joined into one family route when
+    every covered page has the same native form (or a DOM tool's, when the explorer recorded its
+    steps on every sibling, also a sibling it does not list) and that adds no error (family_routes.py), then
+    select options from the form (select_options.py), then a review note per cited form the scan
+    never sent (unsent_forms.py). Before all of them, a tool that reaches an account or session
+    endpoint or a never_touch path moves to `skipped` (account_skips.py, #352). Routes first:
+    the select options follow the steps route by route. A whole draft (DraftResult, not one unit's
+    answer) also gets a `code: ` skip for each login/logout link it does not name (auth_skips.py),
+    a go_to_login tool for each log-in or sign-up page no tool goes to (login_pages.py, #626),
+    and one for each write task a read-scope explorer run left out (scope_skips.py, #249);
+    the unit flow adds those once, to the joined draft (unit_flow._join; the go_to_login tools in
+    unit_flow._whole_draft)."""
+    answer = fix_answer_account_skips(answer, site_map)
+    answer = fix_answer_form_routes(fix_answer_routes(answer, site_map), site_map)
+    answer = fix_answer_api_routes(answer, site_map)
+    answer = fix_answer(fix_answer_families(answer, site_map), site_map)
+    answer = fix_answer_unsent_forms(answer, site_map)
+    if not isinstance(answer, DraftResult):
+        return answer
+    answer = fix_answer_go_to_login(fix_answer_auth_skips(answer, site_map), site_map)
+    return fix_answer_allowlist(fix_answer_scope_skips(answer, site_map))
+
+
+def fix_answer_allowlist(answer: DraftResult) -> DraftResult:
+    """#329: code, never the model, writes endpoint_allowlist: the other hosts of the site the tools call."""
+    doc = answer.model_dump(mode="json", exclude_none=True, by_alias=True)
+    wanted = endpoint_allowlist_for(doc["manifest"]["tools"])
+    if doc["manifest"]["endpoint_allowlist"] == wanted:
+        return answer
+    doc["manifest"]["endpoint_allowlist"] = wanted
+    return DraftResult.model_validate(doc)
+
+
+class _ValidatedState(AgentState):
+    """The agent state plus what the validator step keeps between turns."""
+
+    repairs: NotRequired[int]
+    validation_errors: NotRequired[list[str]]
+
+
+class ValidateDraft(AgentMiddleware):
+    """A graph step after the model: validate the draft, send errors back to the model once.
+
+    It runs after every model turn. With no draft yet it does nothing. With a draft it builds the
+    ScanResult JSON (`scan` from the site-map), runs the deterministic validator and then either lets
+    the run end or jumps back to the model with the errors and a request for its whole answer again
+    (up to `max_repairs` times).
+    """
+
+    state_schema = _ValidatedState
+
+    def __init__(self, site_map: dict[str, Any], model_name: str, max_repairs: int, prompt_caching: bool,
+                 check: Callable[[Any], list[str]] | None = None, answer_tool: str = DraftResult.__name__,
+                 fix: Callable[[Any], Any] | None = None) -> None:
+        """`check(answer)` replaces the whole-draft validation (the unit flow checks one unit's
+        answer); `answer_tool` is the name of the tool the model answers with. `fix(answer)` runs
+        first and returns the answer code corrected (fix_draft: routes spelled as observed, then
+        select options); the corrected answer is the one checked and kept. Default: fix_draft on
+        the site map."""
+        super().__init__()
+        self.fix = fix or (lambda answer: fix_draft(answer, site_map))
+        self.site_map = site_map
+        self.model_name = model_name
+        self.max_repairs = max_repairs
+        self.prompt_caching = prompt_caching
+        self.check = check
+        self.answer_tool = answer_tool
+
+    @hook_config(can_jump_to=["model"])
+    def after_model(self, state: _ValidatedState, runtime: Any) -> dict[str, Any] | None:
+        draft = state.get("structured_response")
+        if draft is None:
+            return None
+        last_ai = next((m for m in reversed(state["messages"]) if isinstance(m, AIMessage)), None)
+        # The same turn also called other tools: they are still pending. Let the tools node answer
+        # them first; a repair jump now would leave their tool calls without a result.
+        if last_ai is not None and any(c["name"] != self.answer_tool for c in last_ai.tool_calls):
+            return None
+        draft = self.fix(draft)
+        if self.check is not None:
+            errors = self.check(draft)
+        else:
+            usage = _token_usage(state["messages"], self.prompt_caching)
+            errors = validate_scan_result(_with_scan(draft, self.site_map, self.model_name, usage), self.site_map)
+        repairs = state.get("repairs", 0)
+        if not errors or repairs >= self.max_repairs:
+            return {"validation_errors": errors, "repairs": repairs, "structured_response": draft}
+        # The repair answer replaces the first one, so ask for all of it, not just the fixes (#252).
+        message = HumanMessage(content="Validation failed. Send your whole answer again, with every part "
+                                       "kept and these errors fixed:\n- " + "\n- ".join(errors))
+        # structured_response is cleared so a plain-text answer after this is not mistaken for the old draft.
+        return {"jump_to": "model", "messages": [message], "structured_response": None,
+                "repairs": repairs + 1, "validation_errors": errors}
+
+
+def _token_usage(messages: list[BaseMessage], prompt_caching: bool) -> TokenUsage:
+    # `messages` is the whole history each time, so usage is the running total, not a delta.
+    tokens_in, tokens_out, cache_read, cache_write = _usage(messages)
+    return TokenUsage(
+        input_tokens=tokens_in, output_tokens=tokens_out,
+        cache_read_tokens=cache_read if prompt_caching else None,
+        cache_write_tokens=cache_write if prompt_caching else None,
+    )
+
+
+def _run_graph(agent: Any, messages: list[BaseMessage], repairs: int = 0, limit: int = 0) -> dict[str, Any]:
+    """Run the agent graph once and return its final state.
+
+    It streams the state after every step, so a failure still has the conversation so far
+    (`AgentError.messages`). A cut answer stops the run at once: a DraftResult call cut in half
+    fails to parse, is sent back, and would most likely be cut again until the step limit.
+    """
+    state: dict[str, Any] = {"messages": messages}
+    try:
+        for state in agent.stream({"messages": messages, "repairs": repairs}, config={"recursion_limit": limit or RECURSION_LIMIT},
+                                  stream_mode="values"):
+            if _cut_at_max_tokens(state):
+                raise AgentError(MAX_TOKENS_ERROR, state["messages"])
+    except GraphRecursionError as exc:
+        raise AgentError(f"agent hit the step limit ({limit or RECURSION_LIMIT}) before returning a draft",
+                         state["messages"]) from exc
+    except (BotoCoreError, ClientError) as exc:  # throttling, access denied, network ...
+        raise AgentError(f"bedrock error: {exc}", state["messages"]) from exc
+    except OpenAIError as exc:  # bad key, rate limit, network ...
+        raise AgentError(f"openai error: {exc}", state["messages"]) from exc
+    return state
+
+
+def run_to_answer(agent: Any, messages: list[BaseMessage], limit: int, *, answer_tool: str = DraftResult.__name__,
+                  what: str = "draft", repairs: int = 0) -> tuple[dict[str, Any], list[BaseMessage]]:
+    """Run the graph until the model calls `answer_tool`; a plain-text ending gets one reminder."""
+    reprompted = False
+    while True:
+        state = _run_graph(agent, messages, repairs, limit)
+        messages = list(state["messages"])
+        repairs = state.get("repairs", repairs)
+        if state.get("structured_response") is not None:
+            return state, messages
+        if reprompted:
+            raise AgentError(f"model did not return a {answer_tool} tool call, even after a reminder", messages)
+        reprompted = True
+        messages.append(HumanMessage(
+            content=f"You must finish by calling the {answer_tool} tool with the complete {what}."))
+
+
+@functools.cache
+def _run_stamp_cached() -> tuple:
+    return tuple(code_stamp().items())
+
+
+def _run_stamp() -> dict:
+    """The checkout's stamp, read once per run (run_agent clears it at the start): `_with_scan` runs on every repair pass."""
+    return dict(_run_stamp_cached())
+
+
+def _with_scan(draft: DraftResult, site_map: dict[str, Any], model_name: str, usage: TokenUsage) -> dict[str, Any]:
+    """Return the draft as ScanResult JSON with `scan` filled from the site-map, never from the model."""
+    doc = draft.model_dump(mode="json", exclude_none=True)
+    asks = doc.pop("rescan_requests", None)
+    if asks:
+        doc["rescan_requests"], dropped = number_rescans(asks)
+        if dropped:
+            doc["review_notes"].append(f"{CODE_NOTE}rescan requests: {dropped} more were dropped "
+                                       f"(at most {MAX_RESCANS}, {MAX_EXPLORE} of kind explore; the first ones are kept)")
+    scan = site_map["scan"]
+    doc["scan"] = {
+        "site_id": scan["site_id"],
+        "target_url": scan["target_url"],
+        "started_at": scan["started_at"],
+        "finished_at": scan["finished_at"],
+        "scanner_version": scan["scanner_version"],
+        "limits": scan["limits"],
+        "model": model_name,
+        "token_usage": usage.model_dump(exclude_none=True),
+        "code": _run_stamp(),                     # which checkout drafted it (#341)
+    }
+    if jobs := main_jobs(site_map):
+        doc["scan"]["main_jobs"] = jobs
+    add_csrf(doc, site_map)
+    add_auth(doc, site_map)  # site-level, from the scanner's auth_facts; the same for both flows
+    join_repeated_reads(doc)  # #617: before every check, so the validator sees the steps that are saved
+    return doc
+
+
+def run_agent(
+    site_map: dict[str, Any],
+    llm: BaseChatModel,
+    *,
+    max_repairs: int = 1,
+    model_name: str | None = None,
+    prompt_caching: bool = True,
+    cache_ttl: Literal["5m", "1h"] = "5m",
+) -> AgentRun:
+    fill_array_items(site_map)  # an array seen empty in one request learns its items from another
+    _run_stamp_cached.cache_clear()   # the checkout's stamp is read fresh at the start of every run (#341)
+    _run_stamp()
+    index = SiteIndex(site_map)
+    name = model_name or getattr(llm, "model_id", None) or getattr(llm, "model", None) or "unknown"
+    agent = create_agent(
+        llm,
+        make_tools(index),
+        system_prompt=system_prompt(site_map),
+        # The model writes a DraftResult (no `scan`): writing `scan` would cost output tokens only to
+        # be overwritten, and would be one more way for the final call to fail validation.
+        response_format=ToolStrategy(DraftResult),
+        # Each model turn re-reads the whole history, and the start of every request equals the
+        # previous one, so Bedrock can serve it from cache at a fraction of the input price.
+        # Models that do not support caching (or a scripted test model) are skipped silently.
+        middleware=[
+            *([BedrockPromptCachingMiddleware(ttl=cache_ttl, unsupported_model_behavior="ignore")]
+              if prompt_caching else []),
+            # The validator is a graph step: model -> validate -> (back to model | end).
+            ValidateDraft(site_map, name, max_repairs, prompt_caching),
+        ],
+    )
+
+    # The system prompt is passed to create_agent; build_messages' system message would duplicate it.
+    messages: list[BaseMessage] = [m for m in build_messages(site_map) if isinstance(m, HumanMessage)]
+    # Each repair round gets its own step budget, as when the repair was a second graph run.
+    state, messages = run_to_answer(agent, messages, RECURSION_LIMIT * (max_repairs + 1))
+    repairs = state.get("repairs", 0)
+
+    # The validator step already checked this draft (and kept its errors in the state).
+    errors = list(state.get("validation_errors") or [])
+    usage = _token_usage(messages, prompt_caching)
+    # The validator step already fixed the routes and select options; again here, in case it was skipped.
+    doc = _with_scan(fix_draft(state["structured_response"], site_map), site_map, name, usage)
+    if errors:
+        # #242: after the last repair round, code drops duplicates and skips unnamed forms itself
+        notes = settle_leftovers(doc, site_map)
+        if notes:
+            doc["review_notes"] += notes
+            errors = validate_scan_result(doc, site_map)
+    refresh_shop_notes(doc, site_map)  # #421: last, so it names only tools of the final draft
+    refresh_checklist_notes(doc, site_map, doc.get("site_kinds"))  # #428: the same, for the job checklist
+    if errors:
+        # Their own field, not review_notes: a note naming a tool would satisfy the validator's
+        # "needs a review note" rules, so the errors would hide themselves on a second check.
+        doc["validation_errors"] = errors
+    return AgentRun(result=ScanResult.model_validate(doc), errors=errors, repairs=repairs, usage=usage,
+                    messages=messages)

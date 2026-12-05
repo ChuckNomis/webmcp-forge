@@ -1,0 +1,48 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <title>Saved cards</title>
+</head>
+<body>
+  <svg style="display: none" aria-hidden="true">
+    <symbol id="icon-credit-card" viewBox="0 0 16 16"><rect width="16" height="10"></rect></symbol>
+    <symbol id="icon-arrow" viewBox="0 0 16 16"><path d="M0 8h16"></path></symbol>
+    <symbol id="icon-trash" viewBox="0 0 16 16"><rect width="10" height="16"></rect></symbol>
+  </svg>
+  <main>
+    <h1>Saved cards</h1>
+    <!-- No words, no aria-label, no title: only the icon's name says "pay" (#60). -->
+    <p>Card ending 4242
+      <button type="button" class="icon-btn" data-testid="saved-card"><svg width="16" height="16" aria-hidden="true"><use href="#icon-credit-card"></use></svg></button>
+    </p>
+    <p>Old card <button type="button" data-testid="old-card"><i class="fa fa-trash" aria-hidden="true"></i></button></p>
+    <p>Like <button type="button" data-testid="favorite"><svg width="16" height="16" aria-hidden="true"><path d="M0 0h16v16z"></path></svg></button></p>
+    <p>
+      <button type="button" data-testid="next-step">Next step</button>
+      <!-- Starts as an arrow; "Next step" turns it into a pay icon, so only the live re-check sees it. -->
+      <button type="button" data-testid="go-on"><svg width="16" height="16" aria-hidden="true"><use id="go-on-icon" href="#icon-arrow"></use></svg></button>
+    </p>
+    <!-- Icon-only links: a GET that may log out or delete is never followed; a card icon is. -->
+    <nav aria-label="Account">
+      <a href="/icon-out" class="icon-link"><i class="fa fa-sign-out-alt" aria-hidden="true"></i></a>
+      <a href="/icon-bin" class="icon-link"><svg width="16" height="16" aria-hidden="true"><use href="#icon-trash"></use></svg></a>
+      <a href="/icon-card-info" class="icon-link"><i class="fa fa-credit-card" aria-hidden="true"></i></a>
+    </nav>
+    <form method="post" action="/api/icon-form">
+      <label>Note <input name="note"></label>
+      <button><svg width="16" height="16" aria-hidden="true"><use href="#icon-trash"></use></svg></button>
+    </form>
+  </main>
+  <script>
+    const post = (path) => fetch(path, { method: "POST" });
+    document.querySelector("[data-testid=saved-card]").addEventListener("click", () => post("/api/icon-pay"));
+    document.querySelector("[data-testid=old-card]").addEventListener("click", () => post("/api/icon-trash"));
+    document.querySelector("[data-testid=favorite]").addEventListener("click", () => post("/api/icon-fav"));
+    document.querySelector("[data-testid=next-step]").addEventListener("click", () => {
+      document.getElementById("go-on-icon").setAttribute("href", "#icon-credit-card");
+    });
+    document.querySelector("[data-testid=go-on]").addEventListener("click", () => post("/api/icon-go-on"));
+  </script>
+</body>
+</html>

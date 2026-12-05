@@ -1,0 +1,44 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <title>Look before pressing</title>
+</head>
+<body>
+  <main>
+    <h1>Look before pressing</h1>
+    <!-- #103: buttons with no words, and no code names that say anything. Only the request each
+         one tries says what it does. -->
+    <p id="bare">Card ending 1881
+      <button type="button" class="btn"><svg width="16" height="16" aria-hidden="true"><path d="M2 5h12v8H2z"></path></svg></button>
+    </p>
+    <p>Like <button type="button" data-testid="look-heart"><svg width="16" height="16" aria-hidden="true"><path d="M0 0h16v16z"></path></svg></button></p>
+    <p>Old address <button type="button" data-testid="look-x">×</button></p>
+    <p>Free slots <button type="button" data-testid="look-read"><svg width="16" height="16" aria-hidden="true"><path d="M1 1h14"></path></svg></button></p>
+    <p>Not a real button <span role="button" tabindex="0" data-testid="look-div"><svg width="16" height="16" aria-hidden="true"><path d="M1 8h14"></path></svg></span></p>
+    <p>Quick pay <button type="button" data-testid="look-beacon"><svg width="16" height="16" aria-hidden="true"><path d="M8 1v14"></path></svg></button></p>
+    <p>Two steps <button type="button" data-testid="look-two"><svg width="16" height="16" aria-hidden="true"><path d="M1 15L15 1"></path></svg></button></p>
+  </main>
+  <script>
+    const on = (selector, fn) => document.querySelector(selector).addEventListener("click", fn);
+    // pays: the path says "orders"
+    on("#bare button", () => fetch("/api/look/orders?src=bare", { method: "POST" }));
+    // harmless: the golden heart (RISK-09) stays pressable
+    on("[data-testid=look-heart]", () => fetch("/api/look/favorites", {
+      method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ id: 7 }) }));
+    // removes: only the method says so
+    on("[data-testid=look-x]", () => fetch("/api/look/items/3", { method: "DELETE" }));
+    // a read: it must reach the site once, in the real press, never in the look
+    on("[data-testid=look-read]", () => fetch("/api/look/slots?id=1"));
+    // not a plain <button>: no clean look, so never pressed
+    on("[data-testid=look-div]", () => fetch("/api/look/div", { method: "POST" }));
+    // a beacon: the in-page blocker refuses it during the look, and the look reads its log
+    on("[data-testid=look-beacon]", () => navigator.sendBeacon("/api/look/pay-beacon", "x"));
+    // a read first, then a write: the look shows only the read (it is refused), so the write is
+    // first seen in the real press, where the guard refuses it by its path
+    on("[data-testid=look-two]", () => fetch("/api/look/token")
+      .then((r) => r.json())
+      .then(() => fetch("/api/look/orders-two", { method: "POST" })));
+  </script>
+</body>
+</html>

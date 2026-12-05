@@ -1,0 +1,164 @@
+import copy
+import json
+
+import pytest
+from pydantic import ValidationError
+
+from webmcp_forge_drafter.models import DraftResult, ScanResult
+from webmcp_forge_schema import EXAMPLES_DIR, validate_doc
+
+
+def load(name):
+    return json.loads((EXAMPLES_DIR / name).read_text("utf-8"))
+
+
+@pytest.mark.parametrize("name", ["scan-result.restful-booker.json", "scan-result.tiers.json"])
+def test_round_trip_is_lossless_and_valid(name):
+    doc = load(name)
+    out = ScanResult.model_validate(doc).to_json()
+    assert out == doc
+    assert validate_doc("scan-result", out) == []
+
+
+def test_round_trip_with_navigate_to():
+    doc = load("scan-result.restful-booker.json")
+    doc["manifest"]["tools"][1]["action"]["navigate_to"] = "/reservation/{{roomid}}"
+    out = ScanResult.model_validate(doc).to_json()
+    assert out == doc
+    assert validate_doc("scan-result", out) == []
+
+
+def test_round_trip_with_available_on():
+    doc = load("scan-result.tiers.json")
+    doc["manifest"]["tools"][1]["available_on"] = ["/", "/reservation/{id}"]
+    out = ScanResult.model_validate(doc).to_json()
+    assert out == doc
+    assert validate_doc("scan-result", out) == []
+
+
+def test_rejects_empty_available_on():
+    doc = load("scan-result.tiers.json")
+    doc["manifest"]["tools"][1]["available_on"] = []
+    with pytest.raises(ValidationError, match="check_availability_ui: available_on must not be empty"):
+        ScanResult.model_validate(doc)
+
+
+@pytest.mark.parametrize("value", [["//evil"], ["cart"], ["/\\evil"], ["/a b"], [""], ["/cart", "/cart"]])
+def test_rejects_bad_available_on(value):
+    doc = load("scan-result.tiers.json")
+    doc["manifest"]["tools"][1]["available_on"] = value
+    with pytest.raises(ValidationError, match="available_on"):
+        ScanResult.model_validate(doc)
+
+
+CSRF = {"from": "meta", "name": "csrf-token", "send_as": "header", "key": "X-CSRF-Token"}
+
+
+@pytest.mark.parametrize("extra", [{"encoding": "form", "csrf": CSRF}, {"encoding": "json"}, {"csrf": CSRF}])
+def test_round_trip_with_encoding_and_csrf(extra):
+    doc = load("scan-result.restful-booker.json")
+    doc["manifest"]["tools"][4]["action"]["request"].update(copy.deepcopy(extra))  # send_contact_message
+    model = ScanResult.model_validate(doc)
+    out = model.to_json()
+    assert out == doc  # `from` (a Python keyword) comes back as `from`, not `from_`
+    assert validate_doc("scan-result", out) == []
+    draft_doc = {k: v for k, v in doc.items() if k != "scan"}
+    assert DraftResult.model_validate(draft_doc).model_dump(mode="json", exclude_none=True) == draft_doc
+
+
+def test_csrf_from_is_readable_in_python():
+    doc = load("scan-result.restful-booker.json")
+    doc["manifest"]["tools"][4]["action"]["request"]["csrf"] = dict(CSRF)
+    csrf = ScanResult.model_validate(doc).manifest.tools[4].action.request.csrf
+    assert (csrf.from_, csrf.name, csrf.send_as, csrf.key) == ("meta", "csrf-token", "header", "X-CSRF-Token")
+
+
+@pytest.mark.parametrize("extra", [
+    {"encoding": "xml"},
+    {"csrf": {k: v for k, v in CSRF.items() if k != "key"}},
+    {"csrf": {**CSRF, "from": "header"}},
+    {"csrf": {**CSRF, "send_as": "query"}},
+    {"csrf_field_dropped": "_token"},  # base_tool's hint must not reach a draft
+])
+def test_rejects_bad_encoding_and_csrf(extra):
+    doc = load("scan-result.restful-booker.json")
+    doc["manifest"]["tools"][4]["action"]["request"].update(extra)
+    with pytest.raises(ValidationError):
+        ScanResult.model_validate(doc)
+
+
+def test_rejects_unknown_action_type():
+    doc = copy.deepcopy(load("scan-result.restful-booker.json"))
+    doc["manifest"]["tools"][0]["action"]["type"] = "magic"
+    with pytest.raises(ValidationError):
+        ScanResult.model_validate(doc)
+
+
+def test_draft_result_is_a_scan_result_without_scan():
+    doc = load("scan-result.restful-booker.json")
+    del doc["scan"]
+    draft = DraftResult.model_validate(doc)
+    assert draft.model_dump(mode="json", exclude_none=True) == doc
+
+
+def test_draft_result_rejects_scan():
+    with pytest.raises(ValidationError):
+        DraftResult.model_validate(load("scan-result.restful-booker.json"))
+
+
+def test_draft_result_has_every_scan_result_field_but_scan():
+    # validation_errors is written by code after validation, never by the model; so is the
+    # rescan hash (#56), which the CLI takes from the site-map file, and webmcp-forge-replay's checks (#374) with their hash (#485).
+    assert set(ScanResult.model_fields) - set(DraftResult.model_fields) == {
+        "scan", "validation_errors", "rescan_site_map_sha256", "checks", "checks_manifest_sha256"}
+    assert set(DraftResult.model_fields) <= set(ScanResult.model_fields)
+
+
+def test_round_trip_with_validation_errors():
+    doc = load("scan-result.restful-booker.json")
+    doc["validation_errors"] = ["create_booking: path /api/bookings not observed"]
+    out = ScanResult.model_validate(doc).to_json()
+    assert out == doc
+    assert validate_doc("scan-result", out) == []
+
+
+@pytest.mark.parametrize("step", [{"op": "click"}, {"op": "fill", "selector": "#checkin"}, {"op": "navigate"}])
+def test_rejects_dom_step_without_the_fields_of_its_op(step):
+    """Same rule as manifest.schema.json (B10)."""
+    doc = load("scan-result.tiers.json")
+    doc["manifest"]["tools"][1]["action"]["steps"].append(step)
+    with pytest.raises(ValidationError):
+        ScanResult.model_validate(doc)
+
+
+@pytest.mark.parametrize("value", ["//evil.example", "/\\evil.example", "https://x/", "a", ""])
+def test_rejects_unsafe_navigate_to(value):
+    doc = load("scan-result.restful-booker.json")
+    doc["manifest"]["tools"][1]["action"]["navigate_to"] = value
+    with pytest.raises(ValidationError):
+        ScanResult.model_validate(doc)
+
+
+def test_round_trip_with_an_approval_block():
+    """#105: the plain words of the Allow? box go through the model unchanged."""
+    doc = load("scan-result.restful-booker.json")
+    [booking] = [t for t in doc["manifest"]["tools"] if t["name"] == "create_booking"]
+    booking["approval"] = {"summary": "Book room {{roomid}} from {{checkin}}.", "terms": ["checkin", "checkout"]}
+    out = ScanResult.model_validate(doc).to_json()
+    assert out == doc
+    assert validate_doc("scan-result", out) == []
+
+
+@pytest.mark.parametrize("approval", [{}, {"summary": ""}, {"summary": "x" * 201}, {"terms": []},
+                                      {"terms": ["a"] * 2}, {"terms": list("abcdefg")}, {"terms": ["a b"]}, {"ask": "person"},
+                                      {"summary": "Add it.\nThen pay."}, {"summary": "   "}, {"summary": "Add it.\n"},
+                                      {"summary": "Add\u2028Pay"}, {"terms": ["caf\u00e9"]},
+                                      {"terms": ["a" * 65]}],
+                         ids=["empty", "empty summary", "long summary", "no terms", "a term twice", "seven terms",
+                              "not a name", "unknown key", "two lines", "blank", "a line break at the end", "u2028", "not ascii",
+                              "a long term"])
+def test_rejects_a_bad_approval_block(approval):
+    doc = load("scan-result.restful-booker.json")
+    doc["manifest"]["tools"][3]["approval"] = approval
+    with pytest.raises(ValidationError):
+        ScanResult.model_validate(doc)

@@ -1,0 +1,21 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <title>Dry native capture</title>
+</head>
+<body>
+  <main>
+    <h1>Order</h1>
+    <!-- A GET form with a harmless path. The page stops every submit event on window in the capture
+         phase, so the scanner's listener never runs and the browser really navigates. -->
+    <form method="get" action="/results">
+      <label>Reference <input type="text" name="ref"></label>
+      <button type="submit">Place order</button>
+    </form>
+  </main>
+  <script>
+    window.addEventListener("submit", (e) => e.stopImmediatePropagation(), true);
+  </script>
+</body>
+</html>

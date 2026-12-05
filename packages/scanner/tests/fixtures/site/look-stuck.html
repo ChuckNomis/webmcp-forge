@@ -1,0 +1,21 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <title>A pressed page that cannot be closed</title>
+</head>
+<body>
+  <main>
+    <h1>A pressed page that cannot be closed</h1>
+    <!-- The test makes closing the pressed page fail. That page may still write later (a timer),
+         so every write must be refused from then on: "Add note" is never sent. -->
+    <p>Like <button type="button" data-testid="look-stuck"><svg width="16" height="16" aria-hidden="true"><path d="M0 0h16v16z"></path></svg></button></p>
+    <p><button type="button" id="note">Add note</button></p>
+  </main>
+  <script>
+    document.querySelector("[data-testid=look-stuck]").addEventListener("click", () =>
+      fetch("/api/look/stuck-favorites", { method: "POST" }));
+    document.getElementById("note").addEventListener("click", () => fetch("/api/look/note", { method: "POST" }));
+  </script>
+</body>
+</html>

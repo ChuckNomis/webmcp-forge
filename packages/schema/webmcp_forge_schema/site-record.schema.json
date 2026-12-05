@@ -1,0 +1,49 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "https://webmcp.dev/schema/site-record.schema.json",
+  "title": "WebMCP Forge site record (the owner's permission file)",
+  "type": "object",
+  "additionalProperties": false,
+  "required": ["site", "approved_by", "date"],
+  "properties": {
+    "site": { "type": "string", "minLength": 1 },
+    "approved_by": { "type": "string", "minLength": 1 },
+    "date": { "type": "string", "minLength": 1 },
+    "scope": {
+      "description": "read (default): scans that only read. write: also writes and dry runs.",
+      "enum": ["read", "write"]
+    },
+    "contact": { "type": "string", "minLength": 1, "maxLength": 200 },
+    "main_jobs": {
+      "description": "The owner's main jobs on the site, short phrases (e.g. \"order tickets\"). The webmcp-forge-draft validator checks the draft covers each (`job_coverage`).",
+      "type": "array", "maxItems": 20,
+      "items": { "type": "string", "minLength": 1, "maxLength": 100 }
+    },
+    "site_kinds": {
+      "description": "What kind of site it is, from the owner (#428): picks the default job checklist (job-checklist.json). The agent's own guess is used when this is missing.",
+      "type": "array", "uniqueItems": true, "minItems": 1,
+      "items": { "enum": ["shop", "booking", "content"] }
+    },
+    "signed_off_by": { "description": "The owner's name, written by `webmcp-forge-publish sign-off` after reading the owner page. `publish --approve` needs it for a real site.", "type": "string", "minLength": 1, "maxLength": 200 },
+    "signed_off_date": { "type": "string", "minLength": 1 },
+    "signed_off_sha256": { "description": "sha256 of the exact scan-result.json the owner read: a changed draft needs a new sign-off.", "type": "string", "pattern": "^[0-9a-f]{64}$" },
+    "read_posts": {
+      "description": "POST paths that only read (a search sent as POST, #339). In read scope the scanner, the explorer and webmcp-forge-try let a POST through when its path is exactly one of these, on a host of the same site. An entry can also name one body field and its value, for a path that holds a read and a write (#712): {\"path\": \"/wp-admin/admin-ajax.php\", \"body\": {\"action\": \"hb_compare\"}} matches only an urlencoded or multipart body that has that field exactly once, with that value, and not in the query too. The owner names them, so naming them is the sign-off.",
+      "type": "array", "maxItems": 50,
+      "items": { "oneOf": [
+        { "type": "string", "pattern": "^/[^?#\\s]{0,199}$" },
+        { "type": "object", "additionalProperties": false, "required": ["path", "body"],
+          "properties": {
+            "path": { "type": "string", "pattern": "^/[^?#\\s]{0,199}$" },
+            "body": { "type": "object", "minProperties": 1, "maxProperties": 1,
+                      "propertyNames": { "minLength": 1, "maxLength": 100 },
+                      "additionalProperties": { "type": "string", "minLength": 1, "maxLength": 200 } } } }
+      ] }
+    },
+    "never_touch": {
+      "description": "Paths the scanner and the explorer never visit or send to; also everything below them.",
+      "type": "array", "maxItems": 100,
+      "items": { "type": "string", "pattern": "^/[^?#\\s]{0,99}$" }
+    }
+  }
+}

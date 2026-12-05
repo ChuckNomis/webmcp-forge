@@ -1,0 +1,28 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <title>Dialog</title>
+  <style>
+    #overlay { position: fixed; inset: 0; background: rgba(0, 0, 0, .5); }
+    #overlay[hidden] { display: none; }
+  </style>
+</head>
+<body>
+  <main>
+    <h1>Dialog</h1>
+    <button type="button" role="tab" id="open">Open dialog</button>
+    <button type="button" role="tab" id="second">Second action</button>
+    <p id="out"></p>
+  </main>
+  <div id="overlay" role="dialog" aria-modal="true" hidden><p>Quick view</p></div>
+  <script>
+    document.getElementById("open").addEventListener("click", function () {
+      document.getElementById("overlay").hidden = false;
+    });
+    document.getElementById("second").addEventListener("click", function () {
+      document.getElementById("out").textContent = "second ran";
+    });
+  </script>
+</body>
+</html>

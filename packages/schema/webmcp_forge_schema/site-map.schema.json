@@ -1,0 +1,615 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "https://webmcp.dev/schema/site-map.schema.json",
+  "title": "WebMCP Forge site map",
+  "type": "object",
+  "additionalProperties": false,
+  "required": ["kind", "schema_version", "scan", "pages", "forms", "actions", "requests", "bundle_endpoints", "not_explored"],
+  "properties": {
+    "kind": { "enum": ["webmcp-forge.site_map", "webmcp.site_map"] },
+    "schema_version": { "const": "1" },
+    "scan": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["site_id", "target_url", "started_at", "finished_at", "scanner_version", "limits"],
+      "properties": {
+        "site_id": { "type": "string", "minLength": 1 },
+        "target_url": { "type": "string", "minLength": 1 },
+        "started_at": { "type": "string" },
+        "finished_at": { "type": "string" },
+        "scanner_version": { "type": "string" },
+        "code": { "type": "object", "additionalProperties": false, "required": ["commit", "dirty"], "description": "Which code made this part (#341): the git commit of the checkout the tool ran from, and whether tracked files were changed. Null when not known (no git, not a checkout).", "properties": { "commit": { "type": ["string", "null"] }, "dirty": { "type": ["boolean", "null"] } } },
+        "limits": {
+          "type": "object",
+          "additionalProperties": false,
+          "required": ["max_pages", "max_depth", "max_actions_per_page", "allow_mutations"],
+          "properties": {
+            "max_pages": { "type": "integer", "minimum": 1 },
+            "max_depth": { "type": "integer", "minimum": 0 },
+            "max_actions_per_page": { "type": "integer", "minimum": 0 },
+            "allow_mutations": { "type": "boolean" }
+          }
+        },
+        "options": {
+          "type": "object",
+          "additionalProperties": false,
+          "properties": {
+            "probe_limits": { "type": "boolean" },
+            "dry_run_irreversible": { "type": "boolean" },
+            "dry_press": { "type": "boolean" },
+            "dry_auth": { "type": "boolean", "description": "#459: log-in, get-code and sign-up controls were pressed and their forms sent with fake values while every request was refused (--dry-auth); their requests are not_sent." },
+            "fill_dependent": { "type": "boolean" },
+            "retry_rejected": { "type": "boolean" },
+            "login": { "type": "boolean", "description": "The scanner logged in before the crawl, or the explorer before its agent (--login-user). Never the username or the password." }
+          }
+        },
+        "explorer": {
+          "description": "Only when the explorer added to this site map: the model, its limits, the owner's permission record and why it stopped.",
+          "type": "object",
+          "additionalProperties": false,
+          "properties": {
+            "model": { "type": ["string", "null"] },
+            "limits": { "type": "object" },
+            "permission": { "type": ["object", "null"], "description": "The permission file's record (site, approved_by, date). Null for localhost." },
+            "stop_reason": { "type": ["string", "null"] },
+            "code": { "type": "object", "additionalProperties": false, "required": ["commit", "dirty"], "description": "Which code made this part (#341): the git commit of the checkout the tool ran from, and whether tracked files were changed. Null when not known (no git, not a checkout).", "properties": { "commit": { "type": ["string", "null"] }, "dirty": { "type": ["boolean", "null"] } } }
+          }
+        }
+      }
+    },
+    "pages": { "type": "array", "items": { "$ref": "#/$defs/page" } },
+    "forms": { "type": "array", "items": { "$ref": "#/$defs/form" } },
+    "actions": { "type": "array", "items": { "$ref": "#/$defs/action" } },
+    "requests": { "type": "array", "items": { "$ref": "#/$defs/request" } },
+    "bundle_endpoints": {
+      "type": "array",
+      "items": {
+        "type": "object",
+        "additionalProperties": false,
+        "required": ["path", "source_url"],
+        "properties": { "path": { "type": "string" }, "source_url": { "type": "string" } }
+      }
+    },
+    "bundle_templates": {
+      "description": "Written by the scanner (#371): API address templates from the app's own scripts that match no recorded route, such as /api/EventLobby/{id}/search or a full URL on another host of the site. Hints only; they make no agent unit.",
+      "type": "array",
+      "items": {
+        "type": "object",
+        "additionalProperties": false,
+        "required": ["path", "source_url"],
+        "properties": { "path": { "type": "string" }, "source_url": { "type": "string" } }
+      }
+    },
+    "bundle_routes": {
+      "description": "Written by the scanner (#371): the route patterns of the app's router table in its own scripts, such as events/:slug. Hints for page families, never proof.",
+      "type": "array",
+      "items": {
+        "type": "object",
+        "additionalProperties": false,
+        "required": ["pattern", "source_url"],
+        "properties": { "pattern": { "type": "string" }, "source_url": { "type": "string" } }
+      }
+    },
+    "site_tools": {
+      "description": "Written by the scanner (#320): the WebMCP tools the site registers itself (a stub document.modelContext recorded them; none was run). An empty list means the scan saw none. Absent on older and explorer-only maps.",
+      "type": "array",
+      "items": {
+        "type": "object",
+        "additionalProperties": false,
+        "required": ["name", "description", "input_schema", "page_id"],
+        "properties": {
+          "name": { "type": "string", "pattern": "^[\\w.-]{1,128}$" },
+          "description": { "type": "string", "maxLength": 500 },
+          "input_schema": { "type": ["object", "null"] },
+          "page_id": { "type": "string", "pattern": "^p\\d+$" }
+        }
+      }
+    },
+    "not_explored": {
+      "type": "array",
+      "items": {
+        "type": "object",
+        "additionalProperties": false,
+        "required": ["target", "reason"],
+        "properties": {
+          "target": { "type": "string" },
+          "reason": {
+            "enum": ["irreversible", "auth", "mutation_not_allowed", "off_origin", "limit_max_pages", "limit_max_depth", "limit_max_actions", "duplicate_route", "error", "page_load_mutation", "not_visible", "login_lost", "never_touch", "scope", "task_not_run", "robots_disallow"]
+          },
+          "detail": { "type": "string" }
+        }
+      }
+    },
+    "steps": {
+      "description": "Optional, written by the explorer: every click, fill, select or check it did, in order.",
+      "type": "array",
+      "items": { "$ref": "#/$defs/step" }
+    },
+    "flows": {
+      "description": "Optional, written by the explorer: each recorded task flow and the tool designed from it.",
+      "type": "array",
+      "items": { "$ref": "#/$defs/flow" }
+    },
+    "csrf_sources": {
+      "description": "Where the site keeps its CSRF token, by name only (never the value). Optional; one entry per (from, name).",
+      "type": "array",
+      "items": {
+        "type": "object",
+        "additionalProperties": false,
+        "required": ["from", "name", "page_ids"],
+        "properties": {
+          "from": { "enum": ["cookie", "meta", "input"] },
+          "name": { "type": "string", "minLength": 1 },
+          "page_ids": { "type": "array", "items": { "type": "string", "pattern": "^p\\d+$" } }
+        }
+      }
+    },
+    "auth_facts": {
+      "description": "Passes the requests carried, by header name, and where the page got each one (names only, never a value). Optional; one entry per header name. An empty `sources` means the source is unknown; several mean it is one of them.",
+      "type": "array",
+      "items": { "$ref": "#/$defs/auth_fact" }
+    },
+    "rescans": {
+      "description": "Optional (#56): one entry per rescan request `webmcp-forge-scan --rescan` (or, for kind explore, `webmcp-forge-explore --rescan`, #375) ran or skipped, in order. A skipped one is also in not_explored (reason scope or never_touch).",
+      "type": "array",
+      "items": {
+        "type": "object",
+        "additionalProperties": false,
+        "required": ["rescan_id", "kind", "target", "status", "detail", "at"],
+        "properties": {
+          "rescan_id": { "type": "string", "pattern": "^r[1-9][0-9]*$" },
+          "kind": { "enum": ["page", "form", "probe_limits", "retry_rejected", "explore"] },
+          "target": { "type": "string", "minLength": 1, "description": "The form id or the page URL path." },
+          "status": { "enum": ["done", "skipped"] },
+          "detail": { "type": "string", "description": "What was found (new pages, forms, options, requests) or why it was skipped." },
+          "list_sha256": { "type": "string", "pattern": "^[0-9a-f]{64}$", "description": "The draft's rescan_site_map_sha256: which list this entry belongs to (ids restart at r1 with every agent run)." },
+          "at": { "type": "string" }
+        }
+      }
+    }
+  },
+  "$defs": {
+    "step": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["id", "page_id", "kind", "css_selector", "label", "value", "request_ids", "navigated_to"],
+      "properties": {
+        "id": { "type": "string", "pattern": "^s\\d+$" },
+        "page_id": { "type": ["string", "null"], "pattern": "^p\\d+$" },
+        "kind": { "enum": ["click", "fill", "select", "check", "navigate", "press_key", "extract"] },
+        "css_selector": { "type": "string" },
+        "label": { "type": "string" },
+        "value": { "type": "string", "description": "Kept only for fake identity values and choices; never for password or card fields." },
+        "request_ids": { "type": "array", "items": { "type": "string", "pattern": "^r\\d+$" } },
+        "navigated_to": { "type": ["string", "null"] },
+        "unstable": { "const": true, "description": "#487: on a new load of its page the selector no longer found its element (one element of its tag with its label was there): no tool may use it." }
+      }
+    },
+    "flow": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["id", "name", "why", "task", "start_page", "steps", "request_ids", "outcome", "stopped_by"],
+      "properties": {
+        "id": { "type": "string", "pattern": "^fl\\d+$" },
+        "name": { "type": "string", "minLength": 1 },
+        "why": { "type": "string" },
+        "task": { "type": "string" },
+        "start_page": { "type": ["string", "null"], "pattern": "^p\\d+$" },
+        "steps": { "type": "array", "items": { "type": "string", "pattern": "^s\\d+$" } },
+        "request_ids": { "type": "array", "items": { "type": "string", "pattern": "^r\\d+$" } },
+        "outcome": { "enum": ["completed", "stopped_at_payment", "stopped_before_send", "failed", "unfinished"] },
+        "stopped_by": { "type": ["string", "null"] },
+        "same_as": {
+          "type": "string",
+          "pattern": "^fl\\d+$",
+          "description": "The same task on another item of the same kind (another product): the id of the flow that holds its tool. This flow has no tool of its own."
+        },
+        "tool": {
+          "type": "object",
+          "additionalProperties": false,
+          "required": ["name", "type", "consequential", "description", "inputs", "fixed", "available_on"],
+          "properties": {
+            "name": { "type": "string", "minLength": 1 },
+            "type": { "enum": ["api_call", "dom_simulation"] },
+            "consequential": { "type": "boolean" },
+            "description": { "type": "string" },
+            "inputs": { "type": "object", "description": "Input name -> the step id where it was typed or chosen." },
+            "fixed": { "type": "array", "items": { "type": "string" } },
+            "available_on": { "type": "array", "items": { "type": "string" } }
+          }
+        }
+      }
+    },
+    "risk": { "enum": ["safe", "mutating", "irreversible", "auth"] },
+    "idList": { "type": "array", "items": { "type": "string" } },
+    "page": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["id", "url", "route_template", "title", "headings", "text_excerpt", "links", "form_ids", "action_ids", "request_ids"],
+      "properties": {
+        "id": { "type": "string", "pattern": "^p\\d+$" },
+        "url": { "type": "string" },
+        "route_template": { "type": "string" },
+        "title": { "type": "string" },
+        "headings": { "type": "array", "items": { "type": "string" } },
+        "text_excerpt": { "type": "string", "maxLength": 2000 },
+        "links": { "type": "array", "items": { "type": "string" } },
+        "form_ids": { "$ref": "#/$defs/idList" },
+        "action_ids": { "$ref": "#/$defs/idList" },
+        "request_ids": { "$ref": "#/$defs/idList" },
+        "status": {
+          "description": "Optional (#276). The HTTP status of the page's own response (200, or 404 for a page that is not found). A 4xx or 5xx page is an error page the site still showed; `webmcp-forge-publish review` leaves it out of the frame-policy warning. Absent: not recorded (an older site map, or a page the explorer added).",
+          "type": "integer", "minimum": 100, "maximum": 599
+        },
+        "frame_policy": {
+          "description": "Optional (#224). The frame headers the page's own HTTP response sent: `x_frame_options` is the X-Frame-Options value and `frame_ancestors` the sources of the `frame-ancestors` directive of Content-Security-Policy (several policies joined with \", \"; empty when the directive has no sources); null when the header (or directive) was not sent. Both null: any site may show the page in a frame. Absent: not checked (an older site map, or a page the explorer saw only through a same-document change). The scanner and the explorer (#278) write it.",
+          "type": "object",
+          "additionalProperties": false,
+          "required": ["x_frame_options", "frame_ancestors"],
+          "properties": {
+            "x_frame_options": { "type": ["string", "null"] },
+            "frame_ancestors": { "type": ["string", "null"] }
+          }
+        }
+      }
+    },
+    "field": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["name", "label", "type", "required", "constraints", "options", "placeholder", "selector"],
+      "dependentRequired": { "opener_css_selector": ["opener_selector"], "outer_opener_selectors": ["opener_selector"] },
+      "properties": {
+        "opener_selector": {
+          "description": "Optional. The field sits in a closed <details> drawer INSIDE its form (a filter section such as price or brand), so it stays hidden until a person clicks that <summary>; this is that summary's selector. The form's own drawer is the form's `opener_selector`, not this. A tool must open the form's openers first, then this one (with `outer_opener_selectors` before it), then fill the field. Absent: the field is not in a closed drawer of its own.",
+          "type": "string"
+        },
+        "opener_css_selector": { "description": "Optional, with opener_selector: a plain-CSS selector of the same summary (its own, a details id one, or its position path).", "type": ["string", "null"] },
+        "outer_opener_selectors": {
+          "description": "Optional, with opener_selector: the summaries of closed <details> drawers around the field's one, between it and the form, outermost first. Open them in this order before opener_selector.",
+          "type": "array", "minItems": 1, "items": { "type": "string" }
+        },
+        "name": { "type": "string" },
+        "label": { "type": "string" },
+        "type": { "type": "string" },
+        "required": { "type": "boolean" },
+        "constraints": {
+          "type": "object",
+          "additionalProperties": false,
+          "required": ["minlength", "maxlength", "min", "max", "pattern", "step"],
+          "properties": {
+            "minlength": { "type": ["integer", "null"] },
+            "maxlength": { "type": ["integer", "null"] },
+            "min": { "type": ["string", "number", "null"] },
+            "max": { "type": ["string", "number", "null"] },
+            "pattern": { "type": ["string", "null"] },
+            "step": { "type": ["string", "number", "null"] }
+          }
+        },
+        "options": { "type": "array", "items": { "type": "string" } },
+        "option_labels": {
+          "description": "What a person sees for each entry of `options`, in the same order. Only present when a label differs from its value (`tel-aviv` shown as `Tel Aviv`).",
+          "type": "array", "items": { "type": "string" }
+        },
+        "hidden": {
+          "description": "true: a text box that is on the page but where a person cannot see it (off screen, no size, transparent, aria-hidden), the usual spam trap. Absent otherwise.",
+          "const": true
+        },
+        "sensitive": {
+          "description": "true: a field where a person types card data (card number, CVV, expiry, IBAN; by name, label, placeholder or a cc- autocomplete). The scanner never fills it and a tool may never take it as an input. Absent otherwise.",
+          "const": true
+        },
+        "loaded_by_page": {
+          "description": "The page's own script added this (scanner --fill-dependent): the options of a select that was empty, or a field that appeared or became visible after other fields were filled (or only for another choice of a list or date, see `when`).",
+          "type": "object",
+          "additionalProperties": false,
+          "required": ["what", "after", "request_ids"],
+          "properties": {
+            "what": { "enum": ["options", "field"] },
+            "after": { "type": "array", "items": { "type": "string" } },
+            "request_ids": { "$ref": "#/$defs/idList" },
+            "when": {
+              "description": "Only on a field (`what: field`) the scanner found while trying other options: the choice it appeared for (`{\"mode\": \"delivery\"}`). The field exists only for that choice. Absent otherwise.",
+              "type": "object", "additionalProperties": { "type": "string" }
+            },
+            "more": {
+              "description": "The options this list got for other choices (scanner --fill-dependent tries up to 5 options of each list that drives it, and 2 more dates of a date that drives it). `when`: the value of each list or date in `after` at that moment.",
+              "type": "array",
+              "items": {
+                "type": "object",
+                "additionalProperties": false,
+                "required": ["when", "options", "request_ids"],
+                "properties": {
+                  "when": { "type": "object", "additionalProperties": { "type": "string" } },
+                  "options": { "type": "array", "items": { "type": "string" } },
+                  "option_labels": { "type": "array", "items": { "type": "string" } },
+                  "request_ids": { "$ref": "#/$defs/idList" }
+                }
+              }
+            }
+          }
+        },
+        "placeholder": { "type": "string" },
+        "selector": { "type": "string" },
+        "css_selector": { "type": ["string", "null"] },
+        "fallback_css_selectors": { "$ref": "#/$defs/fallback_css_selectors" },
+        "toolparamtitle": { "type": "string", "minLength": 1, "description": "#495: the field's toolparamtitle attribute" },
+        "toolparamdescription": { "type": "string", "minLength": 1, "description": "#495: the field's toolparamdescription attribute" }
+      }
+    },
+    "form": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["id", "page_id", "selector", "native", "method", "action", "fields", "submit_selector", "kind_hint", "risk", "submitted"],
+      "dependentRequired": { "opener_css_selector": ["opener_selector"], "outer_opener_selectors": ["opener_selector"] },
+      "properties": {
+        "submit_shown": {
+          "description": "Optional (#292). false: the submit control was hidden from people when the page loaded (a \"Remove all\" link shown only once a filter is set), so a tool cannot click it first. Absent: shown, no submit, or not checked (an older site map, the explorer, a form without a <form> tag).",
+          "const": false
+        },
+        "checkbox_groups": {
+          "description": "Optional (#261). Each group of checkboxes with one name in this form, as the selector a dom_simulation select step sets the whole group with (`#Facets [name=\"filter.brand\"]`, from a list of values). The scanner keeps a group only when that selector matched exactly the form's boxes of that name on the live page. [] when the form has none or none matched (a box with only an id, or a box of another form inside this one). The scanner writes it on every form with a css_selector. Absent: not checked (an older site map, the explorer, or a form without a plain-CSS selector).",
+          "type": "array",
+          "items": {
+            "type": "object",
+            "additionalProperties": false,
+            "required": ["name", "css_selector", "values"],
+            "properties": {
+              "name": { "type": "string" },
+              "css_selector": { "type": "string" },
+              "values": { "type": "array", "items": { "type": "string" } }
+            }
+          }
+        },
+        "id": { "type": "string", "pattern": "^f\\d+$" },
+        "page_id": { "type": "string", "pattern": "^p\\d+$" },
+        "selector": { "type": "string" },
+        "css_selector": { "type": ["string", "null"] },
+        "fallback_css_selectors": { "$ref": "#/$defs/fallback_css_selectors" },
+        "native": { "type": "boolean" },
+        "method": { "type": ["string", "null"] },
+        "action": { "type": ["string", "null"] },
+        "own_method": {
+          "description": "The method a submit of the form really uses: POST, DIALOG (sends no request) or GET for anything else (no method, empty, or not a form method such as put); null for a non-native form. Older site maps may hold the raw lower-case attribute or null (read null and invalid values as GET). `method` is the picked submit button's formmethod when it has one; form.requestSubmit() with no submitter (as the loader calls it) sends this one.",
+          "type": ["string", "null"]
+        },
+        "own_action": {
+          "description": "The form's own action attribute as an absolute URL (redacted); the page's own URL (document.URL, not the <base> URL) when it is missing, empty or only spaces (Chromium trims them); null for a non-native form. `action` is the picked submit button's formaction when it has one; form.requestSubmit() with no submitter sends to this one.",
+          "type": ["string", "null"]
+        },
+        "fields": { "type": "array", "items": { "$ref": "#/$defs/field" } },
+        "submit_selector": { "type": ["string", "null"] },
+        "submit_css_selector": { "type": ["string", "null"] },
+        "submit_fallback_css_selectors": { "$ref": "#/$defs/fallback_css_selectors" },
+        "opener_selector": {
+          "description": "Optional. The form sits in a closed <details> drawer, so its fields stay hidden until a person clicks the <summary>; this is that summary's selector. A tool that fills the form must open it first (an `open` step, or a click). Absent: the form is not in a closed drawer (or the scanner did not see one).",
+          "type": "string"
+        },
+        "opener_css_selector": { "description": "Optional, with opener_selector: a plain-CSS selector of the same summary, or null when it has none.", "type": ["string", "null"] },
+        "outer_opener_selectors": {
+          "description": "Optional, with opener_selector: the summaries of closed <details> drawers around the one that opener_selector opens, outermost first. A tool must open them in this order before opener_selector (an `open` step each).",
+          "type": "array", "minItems": 1, "items": { "type": "string" }
+        },
+        "repeated": {
+          "description": "Optional (#246). This form stands for 3 or more copies of itself on the same page that differ only in their `>> nth=N` selector, such as the add-to-cart form in every product card. The other copies are not in `forms` nor in the page's `form_ids`. `count`: all copies on the page, this one included; `examples`: the selectors of up to 3 other copies. Absent: the form was not merged with others.",
+          "type": "object",
+          "additionalProperties": false,
+          "required": ["count", "examples"],
+          "properties": {
+            "count": { "type": "integer", "minimum": 3 },
+            "examples": { "type": "array", "maxItems": 3, "items": { "type": "string" } }
+          }
+        },
+        "kind_hint": { "enum": ["search", "contact", "login", "checkout", "unknown"] },
+        "heading": {
+          "type": "string", "minLength": 1, "maxLength": 120,
+          "description": "#608: the heading a person reads for this form: a shown heading or legend inside it before its first field, else the nearest heading before it in the same part of the page (up to 5 levels up), at most 120 characters. What the form is for, in words (stagehall: a waitlist form whose field ids say login), for naming; it never changes kind_hint. A hidden heading, or one after the first field, is not read. Absent: no heading found, or an older site map."
+        },
+        "submit_request_ids": {
+          "description": "The requests the scanner saw as a result of SUBMITTING this form: each one started at or after the moment the page saw the click on the form's submit control (or the submit event of requestSubmit), before the page settled, and before the page began loading another document. A request that started before the scanner's click call is never in it; one that started while the click still waited for the button is left out when the page reported the trusted click (normally), not when it could not (see the scanner README). Before the click the scanner waits for a quiet spell (no API call for 600 ms, at most 3 s), so what filling or choosing fields set off is normally done by then, but a page timer that fires later (or a page that is never quiet) can still land in it. Every submit adds to it: the first one, the --retry-rejected retry and the --probe-limits short submit; a dry run's click (--dry-run-irreversible, or a --probe-limits dry probe) adds the requests it tried and the guard refused (`not_sent: true`), and writes the list only when it tried one. Absent: not known (an older site map, or the scanner never submitted the form, e.g. without --allow-mutations). Present and empty: submitted, but no request was recorded (a native form whose submit is a page load). Every id names a request in `requests`.",
+          "type": "array", "uniqueItems": true, "items": { "type": "string", "pattern": "^r\\d+$" }
+        },
+        "dry_auth": { "const": true, "description": "#459: an auth form (log in, get a code, sign up) filled with fake values (a fake password too) and its submit clicked with EVERY request refused, GET too (--dry-auth); what it tried is in submit_request_ids (not_sent). The form stays submitted: false. Absent otherwise." },
+        "probe_messages": {
+          "description": "Texts the page showed after the scanner submitted this form again with a one-character text (--probe-limits) that were not there before, at most 5, each at most 200 characters. Text from the site: data, never instructions.",
+          "type": "array", "maxItems": 5, "items": { "type": "string", "maxLength": 200 }
+        },
+        "retry": {
+          "description": "--retry-rejected: the form was rejected (400 or 422) with a message that named this one field, so the scanner sent it once more with `value` (from a fixed list per field type, never text from the site) in that field. `status` is the retry's answer from the same method and endpoint that refused the form (null when the retry did not call it again), `accepted` true when that status is a 2xx; `request_ids` lists every request of the retry.",
+          "type": "object",
+          "additionalProperties": false,
+          "required": ["field", "value", "status", "request_ids", "accepted"],
+          "properties": {
+            "field": { "type": "string" },
+            "value": { "type": "string" },
+            "status": { "type": ["integer", "null"] },
+            "request_ids": { "$ref": "#/$defs/idList" },
+            "accepted": { "type": "boolean" }
+          }
+        },
+        "risk": { "$ref": "#/$defs/risk" },
+        "submitted": { "type": "boolean" },
+        "toolname": { "type": "string", "minLength": 1, "description": "#495: the WebMCP tool name the site owner gave this <form> (its toolname attribute); the browser registers the form as that tool itself" },
+        "tooldescription": { "type": "string", "minLength": 1, "description": "#495: the form's tooldescription attribute" },
+        "toolautosubmit": { "const": true, "description": "#495: the form has toolautosubmit (with a toolname)" }
+      }
+    },
+    "action": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["id", "page_id", "selector", "role", "text", "risk", "clicked", "result"],
+      "properties": {
+        "id": { "type": "string", "pattern": "^a\\d+$" },
+        "page_id": { "type": "string", "pattern": "^p\\d+$" },
+        "selector": { "type": "string" },
+        "css_selector": { "type": ["string", "null"] },
+        "fallback_css_selectors": { "$ref": "#/$defs/fallback_css_selectors" },
+        "role": { "type": "string" },
+        "text": { "type": "string" },
+        "risk": { "$ref": "#/$defs/risk" },
+        "clicked": { "type": "boolean" },
+        "result": {
+          "oneOf": [
+            { "type": "null" },
+            {
+              "type": "object",
+              "additionalProperties": false,
+              "required": ["navigated_to", "request_ids", "dom_changed"],
+              "properties": {
+                "navigated_to": { "type": ["string", "null"] },
+                "request_ids": { "$ref": "#/$defs/idList" },
+                "dom_changed": { "type": "boolean" },
+                "dry_press": { "const": true, "description": "#367: pressed in safe mode with every write refused (--dry-press); the writes it tried are not_sent requests. Absent on a real click." },
+                "dry_auth": { "const": true, "description": "#459: an auth button (log in, get a code, sign up) pressed with EVERY request refused, GET too (--dry-auth); its requests are not_sent. Absent on a real click." }
+              }
+            }
+          ]
+        }
+      }
+    },
+    "request": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["id", "method", "url", "path_template", "query", "request_headers", "content_type", "request_body_sample", "status", "response_sample", "inferred_schema", "triggered_by", "auth_required"],
+      "properties": {
+        "id": { "type": "string", "pattern": "^r\\d+$" },
+        "method": { "type": "string" },
+        "url": { "type": "string" },
+        "path_template": { "type": "string" },
+        "query": { "type": "object", "additionalProperties": { "type": "array", "items": { "type": "string" } } },
+        "request_headers": {
+          "type": "object",
+          "additionalProperties": { "type": "string" },
+          "propertyNames": {
+            "not": { "pattern": "(?i)^(authorization|cookie|set-cookie|proxy-authorization)$|token|secret|csrf|xsrf|auth|session|api-?key|signature|password" }
+          }
+        },
+        "content_type": { "type": ["string", "null"] },
+        "request_body_sample": { "type": ["string", "null"], "maxLength": 2000 },
+        "status": { "type": "integer" },
+        "response_sample": { "type": ["string", "null"], "maxLength": 2000 },
+        "inferred_schema": {
+          "type": "object",
+          "additionalProperties": false,
+          "required": ["request", "response"],
+          "properties": {
+            "request": { "type": ["object", "null"] },
+            "response": { "type": ["object", "null"] }
+          }
+        },
+        "triggered_by": { "type": "string", "pattern": "^(page_load:p\\d+|action:a\\d+|form:f\\d+|step:s\\d+)$" },
+        "role": {
+          "description": "Set by the explorer: read (GET), write (POST, PUT, PATCH, DELETE), blocked (the guard stopped it: payment or another site), background (a repeating call no step caused, like a status poll). Absent on scanner requests.",
+          "enum": ["read", "write", "blocked", "background"]
+        },
+        "passive_ping": { "const": true, "description": "Set by the explorer, only on a write (#311): the page sent it by itself, the write cap's verdict (an analytics host, or the same method, host and exact path 3 times while no step ran; for a step's request, proven before that step started; never a navigation or form post). Absent means not proven, also on every older or scanner map." },
+        "blocked_reason": { "type": "string", "description": "Only with role blocked: why the guard stopped it." },
+        "blocked_how": { "enum": ["request", "landed", "redirect"], "description": "Only with role blocked: request = aborted before it left; landed = a redirect took the page there; redirect = a redirect hop: to a payment host (Chrome's host-resolver rules make it fail; without them it may have reached the host), or a write hop the guard refused with CDP Fetch (it never left; not_sent is true)." },
+        "auth_required": { "type": "boolean" },
+        "fill_source": {
+          "description": "#670 (scanner, while it fills a form): `field` is the name of the form field the scanner was changing when this request started (it waits for what one field sets off, 1 s at most, before it changes the next). `filled`: the names of the other lists of that form that got new options from this answer (each new option's value or text is in the JSON answer). `filled` absent: the scan did not see it. Absent: not set off by a field, not known, or an older site map. Names only, never a value.",
+          "type": "object",
+          "additionalProperties": false,
+          "required": ["field"],
+          "properties": {
+            "field": { "type": "string" },
+            "filled": { "type": "array", "minItems": 1, "uniqueItems": true, "items": { "type": "string", "minLength": 1 } }
+          }
+        },
+        "not_sent": { "type": "boolean" },
+        "sample_of": {
+          "type": "string",
+          "pattern": "^r\\d+$",
+          "description": "Set by the scanner (#369) on a page load's GET after the first 3 with the same host, path template, status and response JSON keys: the id of the first full record. This record keeps its id, url, query, status and triggered_by, but has no headers, samples or schema; read them on that record."
+        },
+        "graphql": {
+          "description": "#496: the GraphQL calls of this request, read from the whole body (or a GET's `query` and `operationName`), one entry per call of a batch, in order. operation_name: the `operationName`, else the name in the query text (null: an anonymous query, or a name that is not a GraphQL name). operation_type: query, mutation or subscription (null: a persisted query sent with no query text, or a name the text does not define). Never the query text or the variables. Absent: not GraphQL (or an older site map).",
+          "type": "array",
+          "minItems": 1,
+          "maxItems": 20,
+          "items": {
+            "type": "object",
+            "additionalProperties": false,
+            "required": ["operation_name", "operation_type"],
+            "properties": {
+              "operation_name": { "type": ["string", "null"], "maxLength": 128, "pattern": "^[_A-Za-z][_0-9A-Za-z]*$" },
+              "operation_type": { "enum": ["query", "mutation", "subscription", null] }
+            }
+          }
+        },
+        "secret_headers": {
+          "description": "Names of the secret headers this request sent (they are left out of request_headers). Never their values.",
+          "type": "array",
+          "items": { "$ref": "#/$defs/header_name" }
+        },
+        "sent_cookies": {
+          "description": "Names of the cookies this request sent. Never their values.",
+          "type": "array",
+          "items": { "type": "string", "minLength": 1, "maxLength": 256 }
+        }
+      }
+    },
+    "fallback_css_selectors": {
+      "description": "#497: other plain-CSS selectors of the same element, each one checked to match exactly this element (and nothing else) on the scan page, in ladder order (data-testid, name, aria-label, id, href, title ...; never a position path or :has-text). The agent copies them into a read tool's fallback_selectors, and the loader tries them when css_selector finds nothing. Absent: none found, not checked, or an older site map.",
+      "type": "array",
+      "minItems": 1,
+      "maxItems": 3,
+      "uniqueItems": true,
+      "items": { "type": "string", "minLength": 1, "maxLength": 1000 }
+    },
+    "header_name": { "type": "string", "maxLength": 128, "pattern": "^[a-z0-9!#$&'*+.^_`|~-]+$" },
+    "auth_fact": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["header", "role", "sources", "request_ids", "statuses", "sent_to"],
+      "properties": {
+        "header": { "$ref": "#/$defs/header_name" },
+        "role": { "enum": ["pass", "csrf", "signature", "other"] },
+        "prefix": {
+          "description": "The scheme split off the value, case as sent, one space.",
+          "type": "string",
+          "pattern": "^([Bb][Ee][Aa][Rr][Ee][Rr]|[Tt][Oo][Kk][Ee][Nn]|[Bb][Aa][Ss][Ii][Cc]|[Jj][Ww][Tt]) $"
+        },
+        "sources": { "type": "array", "maxItems": 5, "items": { "$ref": "#/$defs/auth_fact_source" } },
+        "sources_truncated": { "const": true },
+        "request_ids": { "type": "array", "items": { "type": "string", "pattern": "^r\\d+$" } },
+        "statuses": { "type": "array", "items": { "type": "integer" } },
+        "sent_to": { "type": "array", "items": { "type": "string", "pattern": "^https?://[^/?#\\s@]+$" } }
+      }
+    },
+    "auth_fact_source": {
+      "oneOf": [
+        {
+          "type": "object",
+          "additionalProperties": false,
+          "required": ["from", "method", "path", "read"],
+          "properties": {
+            "from": { "const": "request" },
+            "method": { "type": "string" },
+            "path": { "type": "string" },
+            "read": {
+              "type": "object",
+              "additionalProperties": false,
+              "minProperties": 1,
+              "maxProperties": 1,
+              "properties": {
+                "json": { "type": "string", "minLength": 1 },
+                "header": { "$ref": "#/$defs/header_name" }
+              }
+            },
+            "request_id": { "type": "string", "pattern": "^r\\d+$" }
+          }
+        },
+        {
+          "type": "object",
+          "additionalProperties": false,
+          "required": ["from", "name"],
+          "properties": {
+            "from": { "enum": ["cookie", "meta", "local_storage", "session_storage"] },
+            "name": { "type": "string", "minLength": 1, "maxLength": 256 },
+            "json": { "type": "string", "minLength": 1 }
+          }
+        }
+      ]
+    }
+  }
+}

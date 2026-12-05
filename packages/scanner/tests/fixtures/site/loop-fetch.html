@@ -1,0 +1,17 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <title>Loading</title>
+</head>
+<body>
+  <main><h1>Loading</h1></main>
+  <script>
+    // #327: a looping loading animation asks for the same file again and again, and the page's
+    // data comes from another origin (localhost, while the page is on 127.0.0.1): refused.
+    let n = 0;
+    const loop = setInterval(() => { fetch("/api/loader-anim"); if (++n >= 8) clearInterval(loop); }, 50);
+    fetch("http://localhost:" + location.port + "/api/lang").catch(() => {});
+  </script>
+</body>
+</html>

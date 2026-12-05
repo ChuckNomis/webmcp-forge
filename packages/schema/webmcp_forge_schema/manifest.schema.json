@@ -1,0 +1,280 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "https://webmcp.dev/schema/manifest.schema.json",
+  "title": "WebMCP Forge published manifest",
+  "type": "object",
+  "additionalProperties": false,
+  "required": ["schema_version", "site_id", "origins", "endpoint_allowlist", "tools"],
+  "properties": {
+    "schema_version": { "enum": ["1", "2"] },
+    "site_id": { "type": "string", "minLength": 1 },
+    "origins": { "type": "array", "items": { "type": "string", "minLength": 1 } },
+    "endpoint_allowlist": { "type": "array", "items": { "type": "string" } },
+    "allow_in_frames_from": {
+      "description": "Optional. Other sites that may show this site in a frame (an iframe) and still get its tools, each written the way a browser writes an origin, because the loader compares the text exactly: http or https, a lower-case host, a port from 1 to 65535 only when it is not the default of the scheme (80 for http, 443 for https), no path, no trailing slash and no user name. The pattern catches the usual slips, not every wrong spelling. The site itself and every origin in origins may frame it without being listed. Without this list a page in a frame of any other site registers no tools. Keep it empty unless a partner must embed the site.",
+      "type": "array",
+      "uniqueItems": true,
+      "items": { "type": "string", "pattern": "^(?!http://[^/]*:80(?![\\s\\S]))(?!https://[^/]*:443(?![\\s\\S]))https?://([a-z0-9]([a-z0-9_-]*[a-z0-9])?(\\.[a-z0-9]([a-z0-9_-]*[a-z0-9])?)*|\\[[0-9a-f:.]+\\])(:([1-9][0-9]{0,3}|[1-5][0-9]{4}|6[0-4][0-9]{3}|65[0-4][0-9]{2}|655[0-2][0-9]|6553[0-5]))?(?![\\s\\S])" }
+    },
+    "preview": {
+      "description": "Optional (#319). true: the loader gives the tools only to a visitor who opened a page of the site with ?webmcp-forge=preview (kept for that tab) or has the cookie webmcp_forge_preview=1; every other visitor gets none, and one info line says why. Written by webmcp-forge-publish publish --preview; publishing again without it gives the tools to everyone.",
+      "type": "boolean"
+    },
+    "tools": { "type": "array", "items": { "$ref": "#/$defs/tool" } },
+    "auth": { "$ref": "#/$defs/auth" }
+  },
+  "$defs": {
+    "tool": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["name", "description", "input_schema", "annotations", "consequential", "action"],
+      "properties": {
+        "name": { "type": "string", "pattern": "^[a-z][a-z0-9_]*$", "maxLength": 64 },
+        "description": { "type": "string", "minLength": 1, "maxLength": 499 },
+        "input_schema": { "type": "object" },
+        "output_schema": { "type": "object" },
+        "annotations": { "type": "object" },
+        "consequential": { "type": "boolean" },
+        "requires_end_user_approval": { "type": "boolean" },
+        "approval": {
+          "description": "#105: what the loader's \"Allow?\" box says, in plain words, before the technical line. `summary` is one sentence with {{input}} placeholders (\"Book room {{roomid}} from {{checkin}} to {{checkout}}.\"), `terms` the inputs shown as key: value lines. The loader fills both from the agent's input, each value cut short and without line breaks. Without it the box is as before.",
+          "type": "object",
+          "additionalProperties": false,
+          "minProperties": 1,
+          "properties": {
+            "summary": { "type": "string", "minLength": 1, "maxLength": 200, "pattern": "\\S", "not": { "pattern": "[\\n\\r\\u2028\\u2029]" } },
+            "terms": {
+              "type": "array",
+              "minItems": 1,
+              "maxItems": 6,
+              "uniqueItems": true,
+              "items": { "type": "string", "pattern": "^[A-Za-z0-9_]+$", "maxLength": 64 }
+            }
+          }
+        },
+        "available_on": {
+          "type": "array",
+          "minItems": 1,
+          "uniqueItems": true,
+          "items": { "type": "string", "maxLength": 256, "pattern": "^/(?![/\\\\])\\S*$" }
+        },
+        "action": {
+          "oneOf": [
+            { "$ref": "#/$defs/api_call" },
+            { "$ref": "#/$defs/declarative_form" },
+            { "$ref": "#/$defs/dom_simulation" },
+            { "$ref": "#/$defs/bridge_call" }
+          ]
+        }
+      }
+    },
+    "api_call": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["type", "request"],
+      "properties": {
+        "type": { "const": "api_call" },
+        "request": {
+          "type": "object",
+          "additionalProperties": false,
+          "required": ["method", "path"],
+          "properties": {
+            "method": { "enum": ["GET", "POST", "PUT", "PATCH", "DELETE"] },
+            "path": { "type": "string", "minLength": 1 },
+            "query": { "type": "object" },
+            "body": {},
+            "encoding": { "enum": ["json", "form"] },
+            "csrf": { "$ref": "#/$defs/csrf" },
+            "auth": { "type": "boolean" }
+          }
+        },
+        "navigate_to": { "type": "string", "pattern": "^/(?![/\\\\])\\S*$" }
+      }
+    },
+    "csrf": {
+      "description": "Where the loader reads the CSRF token at call time (by name, never the value) and how it sends it.",
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["from", "name", "send_as", "key"],
+      "properties": {
+        "from": { "enum": ["cookie", "meta", "input"] },
+        "name": { "type": "string", "minLength": 1 },
+        "send_as": { "enum": ["header", "field"] },
+        "key": { "type": "string", "minLength": 1 }
+      }
+    },
+    "http_header_name": {
+      "description": "An HTTP header name (a token: no space, colon, CR or LF). The reserved names (Cookie, Host...) are refused by the validator and the loader.",
+      "type": "string",
+      "maxLength": 64,
+      "pattern": "^[A-Za-z0-9!#$&'*+.^_`|~-]+$(?!\\n)"
+    },
+    "auth": {
+      "description": "How the loader gets and shows the login pass (token) that a tool with request.auth = true needs. The pass is read at call time, kept in memory only, sent only to the page's origin and to send_to, and scrubbed from results.",
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["token", "send"],
+      "properties": {
+        "token": { "$ref": "#/$defs/auth_source" },
+        "send": {
+          "type": "object",
+          "additionalProperties": false,
+          "required": ["header"],
+          "properties": {
+            "header": { "$ref": "#/$defs/http_header_name" },
+            "prefix": { "type": "string", "maxLength": 32, "pattern": "^[ -~]*$(?!\\n)" }
+          }
+        },
+        "renew_on": {
+          "description": "Statuses that mean the pass died: the loader reads a new one and repeats the request once. Default [401].",
+          "type": "array",
+          "minItems": 1,
+          "maxItems": 8,
+          "uniqueItems": true,
+          "items": { "type": "integer", "minimum": 400, "maximum": 599 }
+        },
+        "send_to": {
+          "description": "Other origins that may get the pass (each must also be in origins or endpoint_allowlist). Default: only the page's origin.",
+          "type": "array",
+          "maxItems": 8,
+          "uniqueItems": true,
+          "items": { "type": "string", "pattern": "^https?://[^/?#\\s]+$" }
+        },
+        "extra_headers": {
+          "type": "array",
+          "maxItems": 8,
+          "items": {
+            "type": "object",
+            "additionalProperties": false,
+            "required": ["name", "value"],
+            "properties": {
+              "name": { "$ref": "#/$defs/http_header_name" },
+              "value": { "$ref": "#/$defs/auth_source" },
+              "on_methods": {
+                "type": "array",
+                "minItems": 1,
+                "uniqueItems": true,
+                "items": { "enum": ["GET", "POST", "PUT", "PATCH", "DELETE"] }
+              }
+            }
+          }
+        }
+      }
+    },
+    "auth_source": {
+      "description": "Where a secret value is read from at call time: the answer of a same-origin request, or a cookie, a meta tag or a storage key of the page.",
+      "oneOf": [
+        {
+          "type": "object",
+          "additionalProperties": false,
+          "required": ["from", "method", "path", "read"],
+          "properties": {
+            "from": { "const": "request" },
+            "method": { "enum": ["GET", "POST"] },
+            "path": { "type": "string", "pattern": "^/(?![/\\\\])\\S*$" },
+            "body": {},
+            "encoding": { "enum": ["json", "form"] },
+            "csrf": { "$ref": "#/$defs/csrf" },
+            "read": {
+              "type": "object",
+              "additionalProperties": false,
+              "minProperties": 1,
+              "maxProperties": 1,
+              "properties": {
+                "json": { "$ref": "#/$defs/json_path" },
+                "header": { "$ref": "#/$defs/http_header_name" }
+              }
+            }
+          }
+        },
+        {
+          "type": "object",
+          "additionalProperties": false,
+          "required": ["from", "name"],
+          "properties": {
+            "from": { "enum": ["cookie", "meta", "local_storage", "session_storage"] },
+            "name": { "type": "string", "minLength": 1, "maxLength": 256 },
+            "json": { "$ref": "#/$defs/json_path" }
+          }
+        }
+      ]
+    },
+    "json_path": {
+      "description": "Dotted keys into a JSON value, for example access_token or data.token or items.0.key.",
+      "type": "string",
+      "maxLength": 128,
+      "pattern": "^[^.\\s]+(\\.[^.\\s]+)*$"
+    },
+    "fallback_selectors": {
+      "description": "#497: for a selector of this tool (the form_selector, a field's selector or a step's selector), up to 3 other selectors of the same element, tried in order when that selector finds nothing on the page. Code writes it from the site map's fallback_css_selectors, never the model, and only on a tool that is not consequential. The loader uses it only on a tool that needs no approval, and the result names each fallback it used (fallbacks_used).",
+      "type": "object",
+      "maxProperties": 100,
+      "additionalProperties": {
+        "type": "array",
+        "minItems": 1,
+        "maxItems": 3,
+        "uniqueItems": true,
+        "items": { "type": "string", "minLength": 1, "maxLength": 1000 }
+      }
+    },
+    "declarative_form": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["type", "form_selector", "fields"],
+      "properties": {
+        "type": { "const": "declarative_form" },
+        "form_selector": { "type": "string", "minLength": 1, "description": "A CSS selector. Each ' >>> ' goes into the open shadow root of what the part before it found (#560): 'promo-widget >>> input[name=coupon]'." },
+        "fields": { "type": "object", "additionalProperties": { "type": "string", "minLength": 1 } },
+        "fallback_selectors": { "$ref": "#/$defs/fallback_selectors" }
+      }
+    },
+    "dom_simulation": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["type", "steps"],
+      "properties": {
+        "type": { "const": "dom_simulation" },
+        "fallback_selectors": { "$ref": "#/$defs/fallback_selectors" },
+        "steps": {
+          "type": "array",
+          "minItems": 1,
+          "items": {
+            "type": "object",
+            "additionalProperties": false,
+            "required": ["op"],
+            "properties": {
+              "op": { "enum": ["navigate", "fill", "select", "click", "open", "wait_for", "extract"] },
+              "selector": { "type": "string", "description": "A CSS selector. Each ' >>> ' goes into the open shadow root of what the part before it found (#560): 'promo-widget >>> input[name=coupon]'." },
+              "value": { "type": "string" },
+              "url": { "type": "string" }
+            },
+            "allOf": [
+              {
+                "if": { "properties": { "op": { "enum": ["click", "open", "fill", "select", "wait_for", "extract"] } } },
+                "then": { "required": ["selector"] }
+              },
+              {
+                "if": { "properties": { "op": { "enum": ["fill", "select"] } } },
+                "then": { "required": ["value"] }
+              },
+              {
+                "if": { "properties": { "op": { "const": "navigate" } } },
+                "then": { "required": ["url"] }
+              }
+            ]
+          }
+        }
+      }
+    },
+    "bridge_call": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["type", "method", "args"],
+      "properties": {
+        "type": { "const": "bridge_call" },
+        "method": { "type": "string", "pattern": "^[A-Za-z_]\\w*$" },
+        "args": { "type": "object" }
+      }
+    }
+  }
+}

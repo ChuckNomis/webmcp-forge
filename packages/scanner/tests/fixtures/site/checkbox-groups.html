@@ -1,0 +1,27 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <title>Checkbox groups</title>
+</head>
+<body>
+  <main>
+    <h1>Filters</h1>
+    <form id="Facets" method="get" action="/collections/a">
+      <!-- a group the scan can prove: '#Facets [name="filter.brand"]' matches exactly these two -->
+      <label><input type="checkbox" id="Filter-brand-1" name="filter.brand" value="Livea"> Livea</label>
+      <label><input type="checkbox" id="Filter-brand-2" name="filter.brand" value="Radius"> Radius</label>
+      <!-- no name attribute: the scanner names it by its id, and [name="stock"] matches nothing -->
+      <label><input type="checkbox" id="stock" value="1"> In stock</label>
+      <!-- the second color box belongs to the other form: '#Facets [name="color"]' matches one box too many -->
+      <label><input type="checkbox" id="color-red" name="color" value="red"> Red</label>
+      <label><input type="checkbox" id="color-blue" name="color" value="blue" form="Other"> Blue</label>
+      <button type="submit">Apply</button>
+    </form>
+    <form id="Other" method="get" action="/search">
+      <input type="text" name="q" aria-label="Search">
+      <button type="submit">Go</button>
+    </form>
+  </main>
+</body>
+</html>

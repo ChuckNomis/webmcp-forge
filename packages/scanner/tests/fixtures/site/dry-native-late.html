@@ -1,0 +1,30 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <title>Dry native late</title>
+</head>
+<body>
+  <main>
+    <h1>Order</h1>
+    <!-- Each button sends its GET form (a harmless path) 3 s after the click, by requestSubmit()
+         and by form.submit(): after the scanner has taken what the click recorded. -->
+    <form id="late-a" method="get" action="/results">
+      <label>Reference <input type="text" name="ref"></label>
+      <button type="button" id="go-a">Place order</button>
+    </form>
+    <form id="late-b" method="get" action="/search">
+      <label>Code <input type="text" name="code"></label>
+      <button type="button" id="go-b">Confirm order</button>
+    </form>
+  </main>
+  <script>
+    document.getElementById("go-a").addEventListener("click", () => {
+      setTimeout(() => document.getElementById("late-a").requestSubmit(), 3000);
+    });
+    document.getElementById("go-b").addEventListener("click", () => {
+      setTimeout(() => document.getElementById("late-b").submit(), 3000);
+    });
+  </script>
+</body>
+</html>

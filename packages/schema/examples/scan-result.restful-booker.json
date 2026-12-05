@@ -1,0 +1,353 @@
+{
+  "kind": "webmcp-forge.scan_result",
+  "schema_version": "2",
+  "status": "draft",
+  "scan": {
+    "site_id": "restful-booker-local",
+    "target_url": "http://localhost:3003/",
+    "started_at": "2026-10-09T10:00:00Z",
+    "finished_at": "2026-10-09T10:00:42Z",
+    "scanner_version": "0.1.0",
+    "limits": {
+      "max_pages": 20,
+      "max_depth": 2,
+      "max_actions_per_page": 10,
+      "allow_mutations": false
+    },
+    "model": "<bedrock model id>",
+    "token_usage": {
+      "input_tokens": 18250,
+      "output_tokens": 2140
+    }
+  },
+  "manifest": {
+    "schema_version": "2",
+    "site_id": "restful-booker-local",
+    "origins": [
+      "http://localhost:3003"
+    ],
+    "endpoint_allowlist": [],
+    "tools": [
+      {
+        "name": "search_rooms",
+        "description": "List the B&B's rooms with type, price, features and description. If both checkin and checkout are given, only rooms available for that whole stay are returned.",
+        "input_schema": {
+          "type": "object",
+          "properties": {
+            "checkin": {
+              "type": "string",
+              "format": "date",
+              "description": "Arrival date, YYYY-MM-DD"
+            },
+            "checkout": {
+              "type": "string",
+              "format": "date",
+              "description": "Departure date, YYYY-MM-DD"
+            }
+          },
+          "additionalProperties": false
+        },
+        "annotations": {
+          "readOnlyHint": true
+        },
+        "consequential": false,
+        "action": {
+          "type": "api_call",
+          "request": {
+            "method": "GET",
+            "path": "/api/room",
+            "query": {
+              "checkin": "{{checkin}}",
+              "checkout": "{{checkout}}"
+            }
+          }
+        }
+      },
+      {
+        "name": "get_room",
+        "description": "Get full details of one room: name, type, price per night, accessibility, features and description.",
+        "input_schema": {
+          "type": "object",
+          "properties": {
+            "roomid": {
+              "type": "integer",
+              "minimum": 1,
+              "description": "Room id from search_rooms"
+            }
+          },
+          "required": [
+            "roomid"
+          ],
+          "additionalProperties": false
+        },
+        "annotations": {
+          "readOnlyHint": true
+        },
+        "consequential": false,
+        "action": {
+          "type": "api_call",
+          "request": {
+            "method": "GET",
+            "path": "/api/room/{{roomid}}"
+          }
+        }
+      },
+      {
+        "name": "get_room_unavailable_dates",
+        "description": "Get the date ranges when a room is already booked. Use before create_booking to pick free dates.",
+        "input_schema": {
+          "type": "object",
+          "properties": {
+            "roomid": {
+              "type": "integer",
+              "minimum": 1
+            }
+          },
+          "required": [
+            "roomid"
+          ],
+          "additionalProperties": false
+        },
+        "annotations": {
+          "readOnlyHint": true
+        },
+        "consequential": false,
+        "action": {
+          "type": "api_call",
+          "request": {
+            "method": "GET",
+            "path": "/api/report/room/{{roomid}}"
+          }
+        }
+      },
+      {
+        "name": "create_booking",
+        "description": "Book a room for the given dates and guest. Creates a real reservation; the user is asked to confirm first.",
+        "input_schema": {
+          "type": "object",
+          "properties": {
+            "roomid": {
+              "type": "integer",
+              "minimum": 1
+            },
+            "firstname": {
+              "type": "string",
+              "minLength": 3,
+              "maxLength": 18
+            },
+            "lastname": {
+              "type": "string",
+              "minLength": 3,
+              "maxLength": 30
+            },
+            "email": {
+              "type": "string",
+              "format": "email"
+            },
+            "phone": {
+              "type": "string",
+              "minLength": 11,
+              "maxLength": 21
+            },
+            "checkin": {
+              "type": "string",
+              "format": "date",
+              "description": "YYYY-MM-DD"
+            },
+            "checkout": {
+              "type": "string",
+              "format": "date",
+              "description": "YYYY-MM-DD"
+            }
+          },
+          "required": [
+            "roomid",
+            "firstname",
+            "lastname",
+            "email",
+            "phone",
+            "checkin",
+            "checkout"
+          ],
+          "additionalProperties": false
+        },
+        "annotations": {
+          "readOnlyHint": false
+        },
+        "consequential": true,
+        "action": {
+          "type": "api_call",
+          "request": {
+            "method": "POST",
+            "path": "/api/booking",
+            "body": {
+              "roomid": "{{roomid}}",
+              "firstname": "{{firstname}}",
+              "lastname": "{{lastname}}",
+              "email": "{{email}}",
+              "phone": "{{phone}}",
+              "depositpaid": false,
+              "bookingdates": {
+                "checkin": "{{checkin}}",
+                "checkout": "{{checkout}}"
+              }
+            }
+          }
+        },
+        "requires_end_user_approval": true
+      },
+      {
+        "name": "send_contact_message",
+        "description": "Send a message to the B&B owner through the contact form. The user is asked to confirm first.",
+        "input_schema": {
+          "type": "object",
+          "properties": {
+            "name": {
+              "type": "string",
+              "minLength": 1
+            },
+            "email": {
+              "type": "string",
+              "format": "email"
+            },
+            "phone": {
+              "type": "string",
+              "minLength": 11,
+              "maxLength": 21
+            },
+            "subject": {
+              "type": "string",
+              "minLength": 5,
+              "maxLength": 100
+            },
+            "description": {
+              "type": "string",
+              "minLength": 20,
+              "maxLength": 2000,
+              "description": "Message body"
+            }
+          },
+          "required": [
+            "name",
+            "email",
+            "phone",
+            "subject",
+            "description"
+          ],
+          "additionalProperties": false
+        },
+        "annotations": {
+          "readOnlyHint": false
+        },
+        "consequential": true,
+        "action": {
+          "type": "api_call",
+          "request": {
+            "method": "POST",
+            "path": "/api/message",
+            "body": {
+              "name": "{{name}}",
+              "email": "{{email}}",
+              "phone": "{{phone}}",
+              "subject": "{{subject}}",
+              "description": "{{description}}"
+            }
+          }
+        },
+        "requires_end_user_approval": true
+      }
+    ]
+  },
+  "evidence": {
+    "search_rooms": {
+      "page_ids": [
+        "p1"
+      ],
+      "form_ids": [],
+      "action_ids": [
+        "a1"
+      ],
+      "request_ids": [
+        "r1",
+        "r2"
+      ],
+      "tier_reason": "Room search is a plain GET JSON endpoint observed on page load and via Check Availability; no UI state needed.",
+      "confidence": 0.95
+    },
+    "get_room": {
+      "page_ids": [
+        "p2"
+      ],
+      "form_ids": [],
+      "action_ids": [],
+      "request_ids": [
+        "r3"
+      ],
+      "tier_reason": "Room detail is a plain GET JSON endpoint observed on the reservation page.",
+      "confidence": 0.95
+    },
+    "get_room_unavailable_dates": {
+      "page_ids": [
+        "p2"
+      ],
+      "form_ids": [],
+      "action_ids": [],
+      "request_ids": [
+        "r4"
+      ],
+      "tier_reason": "Booked-dates report is a plain GET JSON endpoint used by the reservation calendar.",
+      "confidence": 0.9
+    },
+    "create_booking": {
+      "page_ids": [
+        "p2"
+      ],
+      "form_ids": [
+        "f2"
+      ],
+      "action_ids": [],
+      "request_ids": [],
+      "tier_reason": "Booking POST /api/booking is known from the form handler but was never observed because mutations were disabled; modelled as api_call from the form fields.",
+      "confidence": 0.85
+    },
+    "send_contact_message": {
+      "page_ids": [
+        "p1"
+      ],
+      "form_ids": [
+        "f1"
+      ],
+      "action_ids": [],
+      "request_ids": [
+        "r5"
+      ],
+      "tier_reason": "Contact form submits a JSON POST that was observed as r5; api_call is simpler than driving the form.",
+      "confidence": 0.9
+    }
+  },
+  "review_notes": [
+    "create_booking creates a real reservation -> marked consequential.",
+    "send_contact_message sends a message to the owner -> marked consequential.",
+    "create_booking: depositpaid is hardcoded to false: the public form never sets it.",
+    "create_booking: POST /api/booking was only seen in JavaScript (main.js), never recorded, because mutations were off; check its method and body by hand.",
+    "Evidence ids refer to site-map.restful-booker.json."
+  ],
+  "skipped": [
+    {
+      "target": "POST /api/auth/login (login form f3)",
+      "reason": "admin login, not a visitor action"
+    },
+    {
+      "target": "GET /api/booking?roomid=",
+      "reason": "requires admin token cookie"
+    },
+    {
+      "target": "POST/PUT/DELETE /api/room",
+      "reason": "admin only"
+    },
+    {
+      "target": "GET/DELETE /api/message",
+      "reason": "admin only"
+    }
+  ]
+}

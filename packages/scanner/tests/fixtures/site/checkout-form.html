@@ -1,0 +1,28 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <title>Checkout form</title>
+</head>
+<body>
+  <main>
+    <h1>Checkout</h1>
+    <section id="delivery">
+      <label>Street <input type="text" name="street"></label>
+      <label>Slot
+        <select name="slot"><option value="18:00">18:00</option><option value="19:00">19:00</option></select>
+      </label>
+      <button type="button" id="place">Place order</button>
+    </section>
+    <section id="card-pay">
+      <label>Card number <input type="text" name="card_number"></label>
+      <button type="button" id="pay-card">Pay now</button>
+    </section>
+    <section id="card-pay-2">
+      <label>Credit card <input type="text" name="number"></label>
+      <button type="button" id="pay-card-2">Confirm</button>
+    </section>
+  </main>
+  <script src="/app.js"></script>
+</body>
+</html>

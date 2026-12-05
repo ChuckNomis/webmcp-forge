@@ -1,0 +1,58 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <title>Probe unsent</title>
+</head>
+<body>
+  <main>
+    <h1>Book a table</h1>
+    <!-- Never sent by the scan (Book now). The minimum is only in the script below. -->
+    <form id="book">
+      <label for="who">Your name</label>
+      <input id="who" name="who" type="text">
+      <p class="field-error" hidden></p>
+      <button type="submit">Book now</button>
+    </form>
+    <!-- Same script, but a card field: never filled, never dry-probed. -->
+    <form id="card">
+      <label for="holder">Name on card</label>
+      <input id="holder" name="holder" type="text">
+      <label for="card_number">Card number</label>
+      <input id="card_number" name="card_number" type="text">
+      <p class="field-error" hidden></p>
+      <button type="submit">Save card</button>
+    </form>
+    <!-- Same script, but a password field: never dry-probed. -->
+    <form id="pw">
+      <label for="nick">Nickname</label>
+      <input id="nick" name="nick" type="text">
+      <label for="secret">Password</label>
+      <input id="secret" name="secret" type="password">
+      <p class="field-error" hidden></p>
+      <button type="submit">Save nickname</button>
+    </form>
+  </main>
+  <script>
+    // Anything typed into the card or password form is seen by the site (the test reads the log).
+    document.querySelectorAll("#card input, #pw input").forEach((input) => {
+      input.addEventListener("input", () => {
+        fetch("/api/typed?f=" + encodeURIComponent(input.name)).catch(() => {});
+      });
+    });
+    document.querySelectorAll("form").forEach((form) => {
+      form.addEventListener("submit", (e) => {
+        e.preventDefault();
+        const error = form.querySelector(".field-error");
+        if (form.querySelector("input[type=text]").value.length < 3) {
+          error.textContent = "Name must be at least 3 characters";
+          error.hidden = false;
+          return;
+        }
+        error.hidden = true;
+        fetch("/api/book-probe", { method: "POST", body: new URLSearchParams(new FormData(form)) });
+      });
+    });
+  </script>
+</body>
+</html>

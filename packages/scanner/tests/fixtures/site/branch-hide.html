@@ -1,0 +1,20 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <title>Branch hide</title>
+</head>
+<body>
+  <main>
+    <h1>Checkout</h1>
+    <!-- Delivery shows the address box; pickup only hides it (the field stays in the form). -->
+    <form id="hide" method="post" action="/api/place-order4">
+      <label>Name <input type="text" name="name"></label>
+      <label>How <select name="mode"><option value="pickup">Pickup</option><option value="delivery">Delivery</option></select></label>
+      <div id="addr-box" style="display:none"><label>Address <input type="text" name="address"></label></div>
+      <button type="submit">Place order</button>
+    </form>
+  </main>
+  <script src="/app.js"></script>
+</body>
+</html>

@@ -1,0 +1,24 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <title>Dry native fetch</title>
+</head>
+<body>
+  <main>
+    <h1>Book a table</h1>
+    <!-- The page sends the form itself: preventDefault() then fetch. Only that fetch is the request. -->
+    <form id="book" method="post" action="/api/book2">
+      <label>Name <input type="text" name="name"></label>
+      <button type="submit">Book now</button>
+    </form>
+  </main>
+  <script>
+    const form = document.getElementById("book");
+    form.addEventListener("submit", (e) => {
+      e.preventDefault();
+      fetch("/api/book2", { method: "POST", body: new URLSearchParams(new FormData(form)) });
+    });
+  </script>
+</body>
+</html>

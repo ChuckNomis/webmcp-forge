@@ -1,0 +1,95 @@
+"""#608: a form gets the heading above it, and a field with no unique CSS gets one inside its form.
+
+stagehall.co.il: on a sold-out show the waitlist form has a "no account / existing customer" radio,
+email, password and a ticket-quantity select with no name. Its field ids say login
+(wl-login-email, wl-login-password), but the heading above it says waitlist.
+"""
+import pytest
+
+from webmcp_forge_scanner.extract import IdAllocator, extract_page
+
+WAITLIST = (
+    '<main><h2>מרגול בבארבי</h2><p>הכרטיסים אזלו.</p>'
+    '<div><h3>רשימת המתנה למרגול בבארבי</h3><div><form>'
+    '<input type="radio" name="group1" id="wl-radio-new" value="0"><label for="wl-radio-new">ללא משתמש רשום</label>'
+    '<input type="radio" name="group1" id="wl-radio-old" value="1"><label for="wl-radio-old">לקוח קיים</label>'
+    '<input type="email" id="wl-login-email" name="wl-login-email" required>'
+    '<input type="password" id="wl-login-password" name="wl-login-password">'
+    '<select><option value="0">כמות כרטיסים</option><option value="1">1</option><option value="2">2</option></select>'
+    '<button type="submit">התחבר</button></form></div></div></main>')
+
+
+@pytest.mark.browser
+def test_a_waitlist_form_is_not_a_login_form(page):
+    page.set_content(WAITLIST)
+    form, = extract_page(page, IdAllocator()).forms
+    assert form["heading"] == "רשימת המתנה למרגול בבארבי"
+    assert form["kind_hint"] == "unknown"
+    assert form["risk"] == "auth"  # it still has a password field: a tool on it is consequential
+
+
+@pytest.mark.browser
+def test_a_field_with_no_unique_css_gets_one_inside_its_form(page):
+    page.set_content(WAITLIST)
+    form, = extract_page(page, IdAllocator()).forms
+    select = next(f for f in form["fields"] if f["type"] == "select")
+    assert select["css_selector"] == 'form:has(#wl-radio-new) select'
+    assert page.locator(select["css_selector"]).count() == 1
+
+
+@pytest.mark.parametrize("html, heading", [
+    ('<h2>התחברות</h2><form><input name="user"><input type="password" name="pw"><button>כניסה</button></form>',
+     "התחברות"),
+    ('<form><input name="user"><input type="password" name="pw"><button>Log in</button></form>', ""),
+    ('<h2>Our shows</h2><form><fieldset><legend>Sign in to your account</legend><input name="user">'
+     '<input type="password" name="pw"></fieldset><button>Go</button></form>', "Sign in to your account"),
+    ('<h2>My account</h2><form><input name="user"><input type="password" name="pw"><button>Go</button></form>',
+     "My account"),
+    ('<h2>Welcome back</h2><form><input name="user"><input type="password" name="pw"><button>Go</button></form>',
+     "Welcome back"),                                    # a heading with no log-in word is no proof
+    ('<h2>רשימת המתנה</h2><form><input name="user"><input type="password" name="pw"><button>Go</button></form>',
+     "רשימת המתנה"),                                     # no option for people with no account
+])
+@pytest.mark.browser
+def test_a_login_form_stays_a_login_form(page, html, heading):
+    page.set_content(html)
+    form, = extract_page(page, IdAllocator()).forms
+    assert form["kind_hint"] == "login"
+    assert form.get("heading", "") == heading
+
+
+@pytest.mark.parametrize("html, heading", [
+    ('<h2>Log in</h2><form><h3 hidden>Promotions</h3><input name="user"><input type="password" name="pw"></form>',
+     "Log in"),                                         # a hidden heading is not read
+    ('<h2>Join the waitlist</h2><form><input name="email"><h3>My account</h3><input type="password" name="pw">'
+     '</form>', "Join the waitlist"),                  # a heading after the first field is part of the form
+])
+@pytest.mark.browser
+def test_the_heading_is_one_a_person_reads_before_the_form(page, html, heading):
+    page.set_content(html)
+    form, = extract_page(page, IdAllocator()).forms
+    assert form["heading"] == heading
+
+
+@pytest.mark.browser
+def test_a_field_read_again_gets_its_scoped_selector_again(page):
+    """live_fields (the fill loop's reading) makes the same scoped selector, from the page as it is now."""
+    from webmcp_forge_scanner.extract import live_fields
+    page.set_content(WAITLIST)
+    fields, _ = live_fields(page, page.locator("form"))
+    assert next(f for f in fields if f["type"] == "select")["css_selector"] == 'form:has(#wl-radio-new) select'
+
+
+@pytest.mark.parametrize("html, kind", [
+    ('<form><select name="mode"><option>Guest checkout</option><option>Create account</option></select>'
+     '<input name="email"><input type="password" name="pw"><button>Continue</button></form>', "unknown"),
+    ('<form><input type="radio" name="m" id="a" value="old"><label for="a">משתמש קיים</label>'
+     '<input type="radio" name="m" id="b" value="new"><label for="b">למשתמש חדש</label>'
+     '<input name="email"><input type="password" name="pw"><button>המשך</button></form>', "login"),
+])
+@pytest.mark.browser
+def test_only_a_no_account_option_makes_a_password_form_not_a_login(page, html, kind):
+    """Option labels equal to their values still count; 'new user' is a sign-up, not a guest."""
+    page.set_content(html)
+    form, = extract_page(page, IdAllocator()).forms
+    assert form["kind_hint"] == kind

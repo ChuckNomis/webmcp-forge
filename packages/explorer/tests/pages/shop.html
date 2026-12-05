@@ -1,0 +1,59 @@
+<!doctype html>
+<html><head><meta charset="utf-8"><title>Shop</title></head>
+<body>
+<form onsubmit="return false">
+  <label>Tickets
+    <select class="ticket-quantity">
+      <option value="">Choose</option>
+      <option value="1">1</option>
+      <option value="2">2</option>
+    </select>
+  </label>
+  <input type="text" placeholder="Your nickname">
+  <input type="email" placeholder="Email">
+  <input type="text" placeholder="Card number">
+  <input type="password" class="pw" placeholder="Secret word">
+  <button type="button" class="send">Send</button>
+  <button type="button" class="twice">Refresh</button>
+  <button type="button" class="pay">Pay</button>
+  <button type="button" class="many">Load items</button>
+  <button type="button" class="sdk">Load pay script</button>
+  <a class="redir" href="/redirect">Pay via redirect</a>
+</form>
+<p id="out"></p>
+<script>
+  // GET /api/price on a choice, POST /api/order on send, a status poll every 300 ms.
+  var out = document.getElementById('out');
+  document.querySelector('select').addEventListener('change', function () {
+    fetch('/api/price?qty=' + this.value).then(function (r) { return r.json(); })
+      .then(function (j) { out.textContent = j.price; });
+  });
+  document.querySelector('.send').addEventListener('click', function () {
+    fetch('/api/order', {method: 'POST', headers: {'Content-Type': 'application/json'},
+                         body: JSON.stringify({qty: document.querySelector('select').value,
+                           nick: document.querySelector("input[placeholder='Your nickname']").value,
+                           card: document.querySelector("input[placeholder='Card number']").value})});
+  });
+  document.querySelector('.twice').addEventListener('click', function () {
+    fetch('/api/price?qty=1');
+    fetch('/api/price?qty=1');
+  });
+  document.querySelector('.pay').addEventListener('click', function () {
+    location.href = '%PAY%/pay';
+  });
+  document.querySelector('.many').addEventListener('click', function () {
+    fetch('/api/items/1'); fetch('/api/items/2'); fetch('/api/items/3');
+  });
+  document.querySelector('.sdk').addEventListener('click', function () {
+    var s = document.createElement('script');   // a payment sub-resource, not a navigation
+    s.src = '%PAY%/sdk.js';
+    document.head.appendChild(s);
+  });
+  // A live strength check: every keystroke posts the password (key "candidate", not a scanner secret word).
+  document.querySelector('.pw').addEventListener('input', function () {
+    fetch('/api/check', {method: 'POST', headers: {'Content-Type': 'application/json'},
+                         body: JSON.stringify({candidate: this.value})});
+  });
+  setInterval(function () { fetch('/api/status'); }, 300);
+</script>
+</body></html>

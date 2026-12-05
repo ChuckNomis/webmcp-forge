@@ -1,0 +1,37 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <title>Late submit</title>
+</head>
+<body>
+  <main>
+    <h1>Late submit</h1>
+    <!-- #670: the submit's read answers after 2 s, when the scanner (settle limit 600 ms) is already
+         in the next form. -->
+    <form id="late">
+      <label>Topic <input type="text" name="topic"></label>
+      <button type="submit">Ask</button>
+    </form>
+    <form id="next">
+      <label>Comment <input type="text" name="remark"></label>
+      <button type="submit">Send</button>
+    </form>
+    <form id="last">
+      <label>Comment <input type="text" name="other"></label>
+      <button type="submit">Send it</button>
+    </form>
+  </main>
+  <script>
+    function sends(id, method, url) {
+      document.getElementById(id).addEventListener("submit", function (e) {
+        e.preventDefault();
+        fetch(url, method === "GET" ? {} : { method: method, body: "{}" });
+      });
+    }
+    sends("late", "GET", "/api/fs/late");
+    sends("next", "POST", "/api/note2");
+    sends("last", "POST", "/api/note3");
+  </script>
+</body>
+</html>

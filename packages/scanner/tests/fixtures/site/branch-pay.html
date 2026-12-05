@@ -1,0 +1,20 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <title>Branch pay</title>
+</head>
+<body>
+  <main>
+    <h1>Checkout</h1>
+    <!-- Paying by card shows a card number field; cash shows nothing. -->
+    <form id="pay" method="post" action="/api/place-order">
+      <label>Name <input type="text" name="name"></label>
+      <label>Payment <select name="payment"><option value="cash">Cash</option><option value="card">Card</option></select></label>
+      <div id="card-box"></div>
+      <button type="submit">Place order</button>
+    </form>
+  </main>
+  <script src="/app.js"></script>
+</body>
+</html>

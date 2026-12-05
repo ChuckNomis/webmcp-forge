@@ -1,0 +1,54 @@
+<!doctype html>
+<html>
+<head><meta charset="utf-8"><title>Events</title></head>
+<body>
+  <!-- #364: ids Angular Material counts up as it draws, and a class that names a state -->
+  <div class="filters">
+    <button class="filter is-active" type="button">All</button>
+    <button class="filter" type="button">Music</button>
+    <button class="filter" type="button">Theatre</button>
+    <button id="apply-filters" type="button">Apply</button>
+  </div>
+  <mat-accordion>
+    <mat-expansion-panel>
+      <mat-expansion-panel-header id="mat-expansion-panel-header-0" class="mat-expansion-panel-header" role="button" aria-controls="cdk-accordion-child-0">Events</mat-expansion-panel-header>
+    </mat-expansion-panel>
+    <mat-expansion-panel>
+      <mat-expansion-panel-header id="mat-expansion-panel-header-1" class="mat-expansion-panel-header mat-expanded cdk-focused" role="button" aria-controls="cdk-accordion-child-1">Museum</mat-expansion-panel-header>
+    </mat-expansion-panel>
+  </mat-accordion>
+  <!-- #536: Springfield's /articles-lobby. Angular classes that change, a button named only by its
+       aria-label, links that have only their href, and a sort menu whose buttons have nothing of their own -->
+  <div>
+    <button class="ng-tns-c2054669801-3 ng-star-inserted">Interest</button>
+    <button class="ng-tns-c2054669801-4 ng-star-inserted">Sort</button>
+    <button type="button" aria-label="Sort by">=</button>
+  </div>
+  <section>
+    <ul>
+      <li><a href="/parking-map/">Parking</a></li>
+      <li><a href="/dogs/">Dogs</a></li>
+      <li><a href="/search?q=parking">Search</a></li>
+      <li><a href="#top">Top</a></li>
+      <li><a href="https://alice:secretpass@example.test/profile">Profile</a></li>
+      <li><a href="/reset/a8Fk2LmQ9xZ7pW3nB6vR1tY%2D">Reset</a></li>
+      <li><a href="java&#9;script:void(0)">Script</a></li>
+    </ul>
+  </section>
+  <div class="sort-menu">
+    <div>
+      <div><div><button>Newest</button></div></div>
+      <div><div><button>Oldest</button></div></div>
+    </div>
+  </div>
+  <script>
+    // The page moves the state class to the button clicked, as the real filter bar does.
+    document.querySelectorAll('button.filter').forEach(function (b) {
+      b.addEventListener('click', function () {
+        document.querySelectorAll('button.filter').forEach(function (o) { o.classList.remove('is-active'); });
+        b.classList.add('is-active');
+      });
+    });
+  </script>
+</body>
+</html>

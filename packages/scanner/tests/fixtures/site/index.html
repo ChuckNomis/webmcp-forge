@@ -1,0 +1,69 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="description" content="Fixture shop for scanner tests">
+  <title>Fixture Shop</title>
+</head>
+<body>
+  <header>
+    <nav aria-label="Main">
+      <a href="/product/1">Product 1</a>
+      <a href="/product/2">Product 2</a>
+      <a href="/checkout">Checkout</a>
+      <a href="/login">Login</a>
+      <a href="/go-pay">Pay now</a>
+      <a href="https://example.org/docs">External docs</a>
+      <a href="/partner">Partner offers</a>
+      <a href="/comments">Comments</a>
+      <a href="/reservation/1?checkin=2026-01-01&amp;checkout=2026-01-02">Book now</a>
+      <a href="/logout">Log out</a>
+      <a href="/account/delete">Delete account</a>
+    </nav>
+  </header>
+  <main>
+    <h1>Fixture Shop</h1>
+
+    <section>
+      <h2>Calendar</h2>
+      <ul>
+        <li><a href="/?date=2026-01-01">Jan 1</a></li>
+        <li><a href="/?date=2026-01-02">Jan 2</a></li>
+        <li><a href="/?date=2026-01-03">Jan 3</a></li>
+        <li><a href="/?date=2026-01-04">Jan 4</a></li>
+        <li><a href="/?date=2026-01-05">Jan 5</a></li>
+      </ul>
+    </section>
+
+    <section>
+      <h2>Search</h2>
+      <form action="/" method="get" role="search">
+        <label for="q">Search products</label>
+        <input id="q" name="q" type="search" placeholder="e.g. lamp">
+        <button type="submit">Search</button>
+      </form>
+    </section>
+
+    <section>
+      <h2>Details</h2>
+      <button type="button" class="css-19xa8 mt-2" aria-expanded="false" aria-controls="details-panel">Show details</button>
+      <div id="details-panel" hidden>Free shipping on orders over 50.</div>
+      <button type="button" id=":r1:" class="_btn_1f2a">Load reviews</button>
+      <ul id="featured"></ul>
+    </section>
+
+    <section>
+      <h2>Contact us</h2>
+      <div class="css-8k2j1 contact-group">
+        <label for="contact-name">Your name</label>
+        <input id="contact-name" name="name" type="text" required minlength="2" maxlength="80">
+        <label>Email <input name="email" type="email"></label>
+        <textarea name="message" placeholder="Your message"></textarea>
+        <button type="button" class="css-8k2j1">Send</button>
+      </div>
+      <p id="contact-status"></p>
+    </section>
+  </main>
+  <script src="/app.js"></script>
+</body>
+</html>

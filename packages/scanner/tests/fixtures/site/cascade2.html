@@ -1,0 +1,19 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <title>Cascade two</title>
+</head>
+<body>
+  <main>
+    <h1>Cascade two</h1>
+    <form id="addr" method="post" action="/api/save2">
+      <label>Delivery <select name="delivery"><option value="">Choose</option><option value="home">Home</option></select></label>
+      <span id="slot-box"><label>Slot <select name="slot" data-testid="loading-slots"><option value="">Choose branch</option></select></label></span>
+      <div id="street-row" style="opacity:0"><label>Street <input type="text" name="street"></label></div>
+      <button type="submit">Save</button>
+    </form>
+  </main>
+  <script src="/app.js"></script>
+</body>
+</html>

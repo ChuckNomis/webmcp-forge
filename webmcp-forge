@@ -1,0 +1,157 @@
+#!/usr/bin/env bash
+# webmcp-forge - one wrapper for every tool of the project (Git Bash, Linux, macOS).
+# Example:  ./webmcp-forge scan https://example.com --site-id x   ==   uv run webmcp-forge-scan https://example.com --site-id x
+# It sets MSYS_NO_PATHCONV=1 (so Git Bash keeps "/contact" as a path), goes to packages/,
+# turns UTF-8 on, loads .env for the model commands, then runs the tool.
+# It never adds a flag for you (no --approve, --allow-writes, --allow-mutations, --permission).
+# Run `./webmcp-forge help` for the list of names. Paths stay relative to packages/.
+
+export MSYS_NO_PATHCONV=1
+root="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
+gen="$root/packages"
+
+show_help() {
+cat <<'HELP'
+webmcp-forge - one command for every tool of the project (run from the repo root).
+
+  webmcp-forge <name> [the arguments of the tool, unchanged]
+  webmcp-forge <name> --help        shows the help of the tool itself
+
+Names:
+  setup       uv sync + install the Chromium of Playwright (only when you call it)
+  scan        webmcp-forge-scan: scan a site into a site map
+  explore     webmcp-forge-explore: scan a site by using it (uses a model, costs money)
+  draft       webmcp-forge-draft: write a draft from a site map (uses a model, costs money)
+  replay      webmcp-forge-replay: replay the safe tools of a draft once
+  review      webmcp-forge-publish review: build the review page
+  publish     webmcp-forge-publish publish: check a draft, with --approve write its manifest
+  owner-page  webmcp-forge-publish owner-page: build the page for the site owner
+  sign-off    webmcp-forge-publish sign-off: write the owner's sign-off
+  serve       webmcp-forge-publish serve: serve the manifests and the loader
+  upload      webmcp-forge-publish upload: put a published manifest on the CDN
+  rollback    webmcp-forge-publish rollback: put an earlier live manifest back
+  off         webmcp-forge-publish off: the kill switch for a live manifest
+  signing-key webmcp-forge-publish signing-key: print the line that builds the KMS signing key into the loader (#41)
+  build-loader webmcp-forge-publish build-loader: build loader/webmcp-forge-loader.js from loader/src/
+  upload-loader webmcp-forge-publish upload-loader: put the loader on the CDN (versioned, with its hash)
+  drift       webmcp-forge-drift: check a live manifest against its site
+  try         webmcp-forge-try: run the tools of a plan and show what they did
+  run         webmcp-forge-run: the RUN FOLDER and its page (collect, page, new); run ui starts a whole run from a web page (uses a model, costs money).
+  test        the fast tests (uv run pytest -m "not browser" -q)
+  help        this list
+
+Paths are relative to packages/ (the wrapper goes there first).
+The wrapper never adds a flag for you: --approve, --allow-writes, --allow-mutations and
+--permission are always yours to type.
+HELP
+}
+
+if [ $# -eq 0 ]; then show_help; exit 0; fi
+case "$1" in help|-h|--help) show_help; exit 0 ;; esac
+
+name="$1"; shift
+rest=("$@")
+
+# short name -> the tool (and fixed words that come before your arguments)
+case "$name" in
+  scan)       tool=(webmcp-forge-scan) ;;
+  explore)    tool=(webmcp-forge-explore) ;;
+  draft)      tool=(webmcp-forge-draft) ;;
+  replay)     tool=(webmcp-forge-replay) ;;
+  review)     tool=(webmcp-forge-publish review) ;;
+  publish)    tool=(webmcp-forge-publish publish) ;;
+  owner-page) tool=(webmcp-forge-publish owner-page) ;;
+  sign-off)   tool=(webmcp-forge-publish sign-off) ;;
+  serve)      tool=(webmcp-forge-publish serve) ;;
+  upload)     tool=(webmcp-forge-publish upload) ;;
+  rollback)   tool=(webmcp-forge-publish rollback) ;;
+  off)        tool=(webmcp-forge-publish off) ;;
+  signing-key) tool=(webmcp-forge-publish signing-key) ;;
+  build-loader) tool=(webmcp-forge-publish build-loader) ;;
+  upload-loader) tool=(webmcp-forge-publish upload-loader) ;;
+  drift)      tool=(webmcp-forge-drift) ;;
+  try)        tool=(webmcp-forge-try) ;;
+  run)        tool=(webmcp-forge-run) ;;
+  setup|test) tool=() ;;
+  *) echo "webmcp-forge: unknown name '$name'. Run 'webmcp-forge help' for the list."; exit 2 ;;
+esac
+
+has() { local x; for x in "${rest[@]}"; do [ "$x" = "$1" ] && return 0; done; return 1; }
+wants_help=0; if has --help || has -h; then wants_help=1; fi
+
+# the files named by --permission, --plan and --seed must exist (relative to packages/)
+n=${#rest[@]}
+for ((i = 0; i < n; i++)); do
+  a="${rest[$i]}"; flag=""; file=""
+  for f in --permission --plan --seed; do
+    if [ "$a" = "$f" ]; then
+      flag="$f"; [ $((i + 1)) -lt "$n" ] && file="${rest[$((i + 1))]}"
+    elif [ "${a#"$f"=}" != "$a" ]; then
+      flag="$f"; file="${a#"$f"=}"
+    fi
+  done
+  target="$file"
+  case "$file" in /*|~*|[A-Za-z]:*) ;; *) target="$gen/$file" ;; esac
+  if [ -n "$flag" ] && [ -n "$file" ] && [ ! -e "$target" ]; then
+    echo "webmcp-forge: $flag file not found: $file (paths are relative to packages/)"
+    exit 2
+  fi
+done
+
+if ! command -v uv >/dev/null 2>&1; then
+  echo "webmcp-forge: 'uv' is not on PATH. Install it first: https://docs.astral.sh/uv/getting-started/installation/ (this wrapper never installs anything)."
+  exit 3
+fi
+
+uses_model=0
+case "$name" in
+  explore|draft) uses_model=1 ;;
+  replay) if has --repair || [[ " ${rest[*]} " == *" --repair="* ]]; then uses_model=1; fi ;;
+  run) if [ "${rest[0]:-}" = "ui" ]; then uses_model=1; fi ;;
+esac
+
+echo "running in packages/ (paths are relative to it)"
+export PYTHONUTF8=1
+
+# .env: load it without printing it. WEBMCP_FORGE_ENV_FILE is for the tests only.
+loaded=""
+if [ "$uses_model" = 1 ] && [ "$wants_help" = 0 ]; then
+  envfile="${WEBMCP_FORGE_ENV_FILE:-$gen/.env}"
+  if [ -f "$envfile" ]; then
+    # read KEY=VALUE lines as plain text (never run as shell code); .env only fills what is not set yet
+    while IFS= read -r line || [ -n "$line" ]; do
+      line="${line%$'\r'}"
+      line="${line#"${line%%[![:space:]]*}"}"
+      case "$line" in ''|'#'*) continue ;; esac
+      line="${line#export }"
+      case "$line" in *=*) ;; *) continue ;; esac
+      k="${line%%=*}"; v="${line#*=}"
+      k="${k%"${k##*[![:space:]]}"}"
+      v="${v#"${v%%[![:space:]]*}"}"; v="${v%"${v##*[![:space:]]}"}"
+      case "$k" in ''|[0-9]*|*[!A-Za-z0-9_]*) continue ;; esac
+      case "$v" in \"*\") v="${v#\"}"; v="${v%\"}" ;; \'*\') v="${v#\'}"; v="${v%\'}" ;; esac
+      if [ -z "$v" ] || [ -n "${!k:-}" ]; then continue; fi
+      export "$k=$v"
+      loaded="${loaded:+$loaded, }$k"
+    done < "$envfile"
+  fi
+  echo "this uses a model and costs money"
+fi
+
+if [ -n "$WEBMCP_FORGE_DRY_RUN" ]; then
+  # tests only: show what would run, run nothing
+  [ -n "$loaded" ] && echo "env loaded: $loaded"
+  case "$name" in
+    setup) echo "DRY RUN: uv sync"; echo "DRY RUN: uv run playwright install chromium" ;;
+    test)  echo "DRY RUN: uv run pytest -m not browser -q ${rest[*]}" ;;
+    *)     echo "DRY RUN: uv run ${tool[*]} ${rest[*]}" ;;
+  esac
+  exit 0
+fi
+
+cd "$gen" || exit 2
+case "$name" in
+  setup) uv sync || exit $?; uv run playwright install chromium; exit $? ;;
+  test)  uv run pytest -m "not browser" -q "${rest[@]}"; exit $? ;;
+  *)     uv run "${tool[@]}" "${rest[@]}"; exit $? ;;
+esac
