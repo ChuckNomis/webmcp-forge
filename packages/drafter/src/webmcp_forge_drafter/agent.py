@@ -354,12 +354,25 @@ def run_agent(
     state, messages = run_to_answer(agent, messages, RECURSION_LIMIT * (max_repairs + 1))
     repairs = state.get("repairs", 0)
 
-    # The validator step already checked this draft (and kept its errors in the state).
-    errors = list(state.get("validation_errors") or [])
     usage = _token_usage(messages, prompt_caching)
+    # The validator step already checked this draft (and kept its errors in the state).
+    result, errors = final_draft(state["structured_response"], site_map, name, usage,
+                                 list(state.get("validation_errors") or []))
+    return AgentRun(result=result, errors=errors, repairs=repairs, usage=usage, messages=messages)
+
+
+def final_draft(answer: DraftResult, site_map: dict[str, Any], model_name: str, usage: TokenUsage,
+                errors: list[str] | None = None, *, settle: bool = True) -> tuple[ScanResult, list[str]]:
+    """The single flow's last steps on a whole answer: code's fixes, `scan`, the checks, the notes. Agent mode
+    (agent_mode.py) uses it too, so both give the same draft for the same answer.
+
+    `errors` are the validator step's errors of this answer; None checks it here. `settle=False` leaves the errors
+    for the author to fix (agent mode) instead of code's settle_leftovers."""
     # The validator step already fixed the routes and select options; again here, in case it was skipped.
-    doc = _with_scan(fix_draft(state["structured_response"], site_map), site_map, name, usage)
-    if errors:
+    doc = _with_scan(fix_draft(answer, site_map), site_map, model_name, usage)
+    if errors is None:
+        errors = validate_scan_result(doc, site_map)
+    if errors and settle:
         # #242: after the last repair round, code drops duplicates and skips unnamed forms itself
         notes = settle_leftovers(doc, site_map)
         if notes:
@@ -371,5 +384,4 @@ def run_agent(
         # Their own field, not review_notes: a note naming a tool would satisfy the validator's
         # "needs a review note" rules, so the errors would hide themselves on a second check.
         doc["validation_errors"] = errors
-    return AgentRun(result=ScanResult.model_validate(doc), errors=errors, repairs=repairs, usage=usage,
-                    messages=messages)
+    return ScanResult.model_validate(doc), errors

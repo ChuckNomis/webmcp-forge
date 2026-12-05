@@ -35,8 +35,8 @@ computer, OpenRouter): `--provider` and a key in the environment ([drafter](pack
 providers").
 
 **No API key?** Your own coding agent (Claude Code, Codex) can do the AI part with your own subscription: give it
-the skill [`skills/webmcp-forge/SKILL.md`](skills/webmcp-forge/SKILL.md) (for Claude Code, copy the folder
-`skills/webmcp-forge/` into `~/.claude/skills/`) and ask it to make your site agent-ready. It scans, drafts, checks
+the skill [`skills/webmcp-forge/SKILL.md`](skills/webmcp-forge/SKILL.md) (copy the folder `skills/webmcp-forge/` into
+`~/.claude/skills/` for Claude Code, or into `~/.agents/skills/` for Codex) and ask it to make your site agent-ready. It scans, drafts, checks
 and replays, then stops for your approval before the export ([drafter](packages/drafter/README.md), "Agent mode").
 
 **Planned:** Gemini.

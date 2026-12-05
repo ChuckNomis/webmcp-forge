@@ -17,16 +17,13 @@ from typing import Any
 
 from pydantic import ValidationError
 
-from .agent import _run_stamp_cached, _with_scan, fix_draft
+from .agent import _run_stamp_cached, final_draft
 from .cli import read_site_map, save_draft
-from .job_checklist import refresh_checklist_notes
-from .models import DraftResult, ScanResult, TokenUsage
+from .models import DraftResult, TokenUsage
 from .prompts import build_messages
 from .schema_gen import fill_array_items
-from .shop_names import refresh_shop_notes
 from .site_index import SiteIndex
 from .tools import _ARGS, MAX_TOOL_OUTPUT, make_tools
-from .validate import validate_scan_result
 
 # Fields of scan-result.json that code writes; an answer that holds one is a scan-result given by mistake.
 CODE_FIELDS = ("scan", "validation_errors", "rescan_site_map_sha256", "checks", "checks_manifest_sha256")
@@ -134,16 +131,10 @@ def _finish(args: argparse.Namespace) -> int:
         _print_errors("the answer does not fit the JSON Schema (nothing written)", errors)
         return 3
 
-    # The tail of run_agent, without settle_leftovers: the agent fixes each error itself.
     _run_stamp_cached.cache_clear()   # as run_agent: the checkout's stamp is read fresh for each draft
-    doc = _with_scan(fix_draft(draft, site_map), site_map, args.model, TokenUsage(input_tokens=0, output_tokens=0))
-    errors = validate_scan_result(doc, site_map)
-    refresh_shop_notes(doc, site_map)
-    refresh_checklist_notes(doc, site_map, doc.get("site_kinds"))
-    if errors:
-        doc["validation_errors"] = errors
-    doc = ScanResult.model_validate(doc).to_json()
-    out_path = save_draft(doc, site_map, site_map_hash, args.out / site_map["scan"]["site_id"])
+    # The tail of run_agent, without settle_leftovers: the agent fixes each error itself.
+    result, errors = final_draft(draft, site_map, args.model, TokenUsage(input_tokens=0, output_tokens=0), settle=False)
+    out_path = save_draft(result.to_json(), site_map, site_map_hash, args.out / site_map["scan"]["site_id"])
     print(f"wrote {out_path}")
     if errors:
         _print_errors("validation errors (fix them in the answer and run finish again)", errors)

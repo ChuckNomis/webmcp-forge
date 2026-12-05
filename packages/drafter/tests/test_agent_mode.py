@@ -142,3 +142,17 @@ def test_finish_out_that_cannot_be_written_is_exit_2(site_map_file, answer_file,
     blocker.write_text("x", "utf-8")             # --out is a file, so its folder cannot be made
     assert main(["finish", str(answer_file), "--site-map", str(site_map_file), "--out", str(blocker)]) == 2
     assert "cannot write" in capsys.readouterr().err
+
+
+def test_finish_gives_the_draft_key_mode_gives(site_map_file, answer_file, example_result, tmp_path):
+    """The same answer, once from a scripted model (key mode, single flow) and once from a file (agent mode)."""
+    from fakes import ScriptedChatModel, final
+
+    key, agent = tmp_path / "key", tmp_path / "agent"
+    assert main([str(site_map_file), "--model", "m", "--flow", "single", "--out", str(key)],
+                llm_factory=lambda *a, **k: ScriptedChatModel(responses=[final(example_result)])) == 0
+    assert main(["finish", str(answer_file), "--site-map", str(site_map_file), "--model", "m", "--out", str(agent)]) == 0
+    docs = [json.loads((d / "restful-booker-local" / "scan-result.json").read_text("utf-8")) for d in (key, agent)]
+    for doc in docs:
+        doc["scan"].pop("token_usage")      # key mode counts the model's tokens; agent mode cannot
+    assert docs[0] == docs[1]
