@@ -34,7 +34,7 @@ def _parser() -> argparse.ArgumentParser:
                                                 "Only the planned tools run; writes are off unless --allow-writes (a POST the "
                                                 "permission file lists in read_posts is a read).")
     p.add_argument("site_id", help="the manifest's site id")
-    p.add_argument("--manifest", required=True, metavar="PATH_OR_URL", help="the manifest to run (a file, or the CDN address)")
+    p.add_argument("--manifest", required=True, metavar="PATH_OR_URL", help="the manifest to run (a file, or the https address of the site's tools.json)")
     p.add_argument("--plan", required=True, type=Path, metavar="PLAN.json", help='the plan: [{"tool": ..., "page": ..., "args": {...}}, ...]')
     p.add_argument("--site", metavar="URL", help="the live site, like https://example.com. Default: the site of the first full address in the plan")
     p.add_argument("--permission", type=Path, metavar="FILE", help="the owner's site record. Needed for any site but localhost")

@@ -1747,7 +1747,6 @@ source = { virtual = "." }
 
 [package.dev-dependencies]
 dev = [
-    { name = "cryptography" },
     { name = "pytest" },
     { name = "webmcp-forge-drafter" },
     { name = "webmcp-forge-drift" },
@@ -1763,7 +1762,6 @@ dev = [
 
 [package.metadata.requires-dev]
 dev = [
-    { name = "cryptography" },
     { name = "pytest", specifier = ">=8" },
     { name = "webmcp-forge-drafter", editable = "drafter" },
     { name = "webmcp-forge-drift", editable = "drift" },
@@ -1780,14 +1778,12 @@ name = "webmcp-forge-publish"
 version = "0.1.0"
 source = { editable = "publish" }
 dependencies = [
-    { name = "boto3" },
     { name = "webmcp-forge-drafter" },
     { name = "webmcp-forge-schema" },
 ]
 
 [package.metadata]
 requires-dist = [
-    { name = "boto3" },
     { name = "webmcp-forge-drafter", editable = "drafter" },
     { name = "webmcp-forge-schema", editable = "schema" },
 ]

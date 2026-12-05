@@ -1,4 +1,4 @@
-"""`webmcp-forge-publish build-loader` (#719): the loader's source is in `loader/src/`, and the file that goes to the CDN is
+"""`webmcp-forge-publish build-loader` (#719): the loader's source is in `loader/src/`, and the file that `export` copies is
 built from it with no comment-only lines.
 
 Short story. The loader was 67.8 KB gzipped on 2026-12-01, and a fifth of its lines were comments that every visitor

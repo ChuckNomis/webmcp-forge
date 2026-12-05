@@ -24,9 +24,9 @@
       "type": "array", "uniqueItems": true, "minItems": 1,
       "items": { "enum": ["shop", "booking", "content"] }
     },
-    "signed_off_by": { "description": "The owner's name, written by `webmcp-forge-publish sign-off` after reading the owner page. `publish --approve` needs it for a real site.", "type": "string", "minLength": 1, "maxLength": 200 },
+    "signed_off_by": { "description": "The owner's name from an older sign-off of a hosted service. Read by nothing now; kept so an older record stays valid.", "type": "string", "minLength": 1, "maxLength": 200 },
     "signed_off_date": { "type": "string", "minLength": 1 },
-    "signed_off_sha256": { "description": "sha256 of the exact scan-result.json the owner read: a changed draft needs a new sign-off.", "type": "string", "pattern": "^[0-9a-f]{64}$" },
+    "signed_off_sha256": { "description": "sha256 of the scan-result.json of an older sign-off. Read by nothing now.", "type": "string", "pattern": "^[0-9a-f]{64}$" },
     "read_posts": {
       "description": "POST paths that only read (a search sent as POST, #339). In read scope the scanner, the explorer and webmcp-forge-try let a POST through when its path is exactly one of these, on a host of the same site. An entry can also name one body field and its value, for a path that holds a read and a write (#712): {\"path\": \"/wp-admin/admin-ajax.php\", \"body\": {\"action\": \"hb_compare\"}} matches only an urlencoded or multipart body that has that field exactly once, with that value, and not in the query too. The owner names them, so naming them is the sign-off.",
       "type": "array", "maxItems": 50,

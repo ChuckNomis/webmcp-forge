@@ -1,4 +1,4 @@
-"""Fixtures for the publisher's tests: a fake S3 (`s3`), and a Chromium for the browser tests (`publish_browser`).
+"""Fixtures for the publisher's tests: a Chromium for the browser tests (`publish_browser`).
 
 Playwright's sync API allows one `sync_playwright()` per thread, so from `packages/` the
 `publish_browser` fixture borrows the workspace-wide `playwright_browser` (see ../../conftest.py), the
@@ -31,16 +31,3 @@ def publish_browser(request):
         finally:
             chromium.close()
 
-
-@pytest.fixture
-def s3():
-    """A real boto3 S3 client with a Stubber on it: it answers what the test queues and can reach nothing.
-
-    Fake keys keep boto3 from looking for real credentials. Returns `(client, stubber)`.
-    """
-    import boto3
-    from botocore.stub import Stubber
-
-    client = boto3.client("s3", region_name="eu-north-1", aws_access_key_id="test", aws_secret_access_key="test")
-    with Stubber(client) as stubber:
-        yield client, stubber

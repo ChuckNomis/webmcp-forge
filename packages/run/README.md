@@ -317,4 +317,3 @@ The page's script has no test of its own; check it in a browser after a change (
 
 - In the UI: a login, a pause before the try to fix the plan's tool names, and the golden score.
 - The golden score (`webmcp-forge-golden`) and the drift report (`webmcp-forge-drift`) as extra boxes on the page.
-- A way to read the stage files from the CDN or from S3.

@@ -18,4 +18,4 @@ webmcp-forge-drift = { workspace = true }
 webmcp-forge-run = { workspace = true }
 
 [dependency-groups]
-dev = ["pytest>=8", "cryptography", "webmcp-forge-schema", "webmcp-forge-scanner", "webmcp-forge-drafter", "webmcp-forge-loader-tests", "webmcp-forge-publish", "webmcp-forge-explorer", "webmcp-forge-drift", "webmcp-forge-run"]
+dev = ["pytest>=8", "webmcp-forge-schema", "webmcp-forge-scanner", "webmcp-forge-drafter", "webmcp-forge-loader-tests", "webmcp-forge-publish", "webmcp-forge-explorer", "webmcp-forge-drift", "webmcp-forge-run"]

@@ -45,13 +45,10 @@ by itself (only `setup` does, and only when you call it).
 | `replay` | `webmcp-forge-replay`: check each tool of a draft on the site (two calls or two page loads, written to `checks`); with `--repair N` the drafter repairs what failed and it checks again | only `replay --repair` |
 | `review` | `webmcp-forge-publish review`: build the review page | no |
 | `publish` | `webmcp-forge-publish publish`: check a draft, `--approve` writes the manifest | no |
-| `owner-page`, `sign-off` | the site owner's page and sign-off | no |
+| `export` | `webmcp-forge-publish export`: check a draft, `--approve` writes the folder for your site (runtime, `tools.json`, `tools.md`, `DEPLOY.md`) | no |
 | `serve` | serve the manifests and the loader on `http://127.0.0.1:8300/` | no |
-| `upload`, `rollback`, `off` | the live manifest on the CDN (AWS) | AWS |
-| `signing-key` | `webmcp-forge-publish signing-key`: print the id of the KMS key that signs manifests and the line that builds it into the loader (#41) | AWS |
 | `build-loader` | `webmcp-forge-publish build-loader`: build `loader/webmcp-forge-loader.js` from its source in `loader/src/` (comment-only lines removed, #719); run it after every change to the loader | no |
-| `upload-loader` | `webmcp-forge-publish upload-loader`: put the loader on the CDN as a versioned file that never changes, and print the script tag with its integrity hash (#40) | AWS |
-| `drift` | `webmcp-forge-drift`: check a live manifest against its site | no |
+| `drift` | `webmcp-forge-drift`: check a manifest against its site | no |
 | `try` | `webmcp-forge-try`: run the tools of a plan and show what they did | no |
 | `run` | `webmcp-forge-run`: the run folder and its page (`new`, `collect`, `page`); `run ui` starts a whole run from a web page and shows each stage | only `run ui` (its draft stage, and explore if ticked) |
 | `test` | the fast tests | no |

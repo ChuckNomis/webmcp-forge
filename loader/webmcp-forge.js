@@ -3,7 +3,7 @@
 (() => {
   "use strict";
   const LOG = "[webmcp-forge]";
-  // `webmcp-forge-publish upload-loader` writes the full loader's versioned file and its hash here (#40)
+  // `webmcp-forge-publish export` writes the full loader's versioned file name and its hash here (#40)
   const LOADER_FILE = "webmcp-forge-loader.js";
   const LOADER_INTEGRITY = "";
 
@@ -22,6 +22,10 @@
   let loaderUrl;
   try { loaderUrl = new URL(LOADER_FILE, script.src).href; } catch { return console.warn(LOG, "this script has no address"); }
   const nonce = script.nonce;
+  // Against this file's own address, now, before a page script can change `src` during the wait. A bad value goes on
+  // as it is, so the full loader reports it.
+  let tools = script.dataset.tools;
+  if (tools !== undefined) try { tools = new URL(tools, script.src).href; } catch { /* reported by the full loader */ }
   let previewAsked = false;
   try { previewAsked = new URLSearchParams(location.search).get("webmcp-forge") === "preview"; } catch { /* no address */ }
 
@@ -53,6 +57,7 @@
     tag.crossOrigin = "anonymous";
     tag.async = true;
     tag.dataset.siteId = siteId;
+    if (tools !== undefined) tag.dataset.tools = tools;
     if (previewAsked) tag.dataset.webmcpForgePreview = "1";
     if (nonce) tag.nonce = nonce;                    // a nonce CSP without 'strict-dynamic' needs it
     tag.addEventListener("error", () => console.error(LOG, `the full loader could not be loaded for ${siteId} ` +

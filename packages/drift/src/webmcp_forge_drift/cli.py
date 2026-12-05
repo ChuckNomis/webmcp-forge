@@ -42,7 +42,7 @@ def _parser() -> argparse.ArgumentParser:
 
     check = sub.add_parser("check", help="check one site and write its report")
     check.add_argument("site_id", help="the manifest's site id")
-    check.add_argument("--manifest", metavar="PATH_OR_URL", help="the manifest to check (a file, or the CDN address). Default: `manifest` in the drift file")
+    check.add_argument("--manifest", metavar="PATH_OR_URL", help="the manifest to check (a file, or the https address of the site's tools.json). Default: `manifest` in the drift file")
     check.add_argument("--site", metavar="URL", help="the live site, like https://example.com. Default: `site` in the drift file")
     check.add_argument("--drift-file", type=Path, metavar="FILE", help="the site's drift file: pages, samples, permission (see the README)")
     check.add_argument("--permission", type=Path, metavar="FILE", help="the owner's permission record (site, approved_by, date). Needed for any site but localhost, unless the drift file has one")

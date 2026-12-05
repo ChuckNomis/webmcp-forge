@@ -110,10 +110,9 @@ One small file per customer site, passed as `--permission FILE` to `webmcp-forge
   The schema allows exactly one field in `body`, a name of 1 to 100 characters and a value of 1 to 200.
   In the explorer a body entry also wins over `--never-send` (see `explorer/README.md`); `never_touch`
   and the other fixed refusals still win over it everywhere.
-- `signed_off_by`, `signed_off_date`, `signed_off_sha256`: the owner's sign-off, all optional (an old
-  record without them stays valid). `webmcp-forge-publish sign-off` writes them: the owner's name, the date,
-  and the sha256 of the exact `scan-result.json` the owner read. `webmcp-forge-publish publish --approve`
-  refuses a real site whose record has no sign-off for the draft (see `publish/README.md`).
+- `signed_off_by`, `signed_off_date`, `signed_off_sha256`: an older sign-off of a hosted service, all optional and
+  read by nothing now (kept so an older record stays valid). In webmcp-forge the site owner runs the tool, so the
+  owner's `export --approve` is the approval.
 - No other keys (a typo is refused, not ignored).
 - Read scope still allows a login (`--login-*`): it signs in, it does not change site data. Read scope
   means no writes: the scanner refuses the four write flags, and the explorer sets `--max-writes` to 0
@@ -468,7 +467,7 @@ them and a `step:` trigger.
 - `review_notes` and `skipped`: things a human should look at, and things left out.
 - `job_coverage` (optional): one entry per `main_jobs` item of the site record, `{"job": "...", "tool": "<tool name>"}`
   or `{"job": "...", "skip": "<why no tool does it>"}`. The drafter's validator checks that each job has one
-  (see the drafter README), and `publish --record` checks the record's current jobs again; the schema only checks the shape. Each entry has exactly one non-blank `tool` or `skip`. Absent when the record has no `main_jobs`. `scan.main_jobs` (optional, written by code) keeps the record's jobs in the draft so publish can check them again.
+  (see the drafter README), and `publish` runs that validator again; the schema only checks the shape. Each entry has exactly one non-blank `tool` or `skip`. Absent when the record has no `main_jobs`. `scan.main_jobs` (optional, written by code) keeps the record's jobs in the draft so publish can check them again.
 - `site_kinds` (optional, #428): the kinds the draft was checked against (`shop`, `booking`, `content`): the site record's, or else the agent's guess. Each job of their default checklist (`job-checklist.json`) with no tool of that name has a `code: ` review note.
 - `validation_errors` (optional): the drafter's validator errors that were still there after its
   repair round, for example `["create_booking: path /api/bookings not observed"]`. It is absent

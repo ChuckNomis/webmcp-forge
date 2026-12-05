@@ -13,26 +13,17 @@
   const ownKeys = Object.keys;
   const ownFreeze = Object.freeze;
   const ownFromEntries = Object.fromEntries;
-  const ownSubtle = window.crypto?.subtle;
-  const ownVerify = ownSubtle?.verify?.bind(ownSubtle);
-  const ownImportKey = ownSubtle?.importKey?.bind(ownSubtle);
-  const ownAtob = window.atob.bind(window);
   const ownDecoder = new TextDecoder();
   const ownDecode = ownDecoder.decode.bind(ownDecoder);
   const ownHasOwn = Object.hasOwn;
   const ownApply = Reflect.apply;
   const ownArrayBuffer = Response.prototype.arrayBuffer;
-  const ownText = Response.prototype.text;
-  const ownCharCodeAt = String.prototype.charCodeAt;
   const fnToString = Function.prototype.toString;
   const isBrowsers = (fn, name) => {
     try { return new RegExp(`^function ${name}\\(\\)\\s*\\{\\s*\\[native code\\]\\s*\\}$`).test(fnToString.call(fn)); } catch { return false; }
   };
   const REPLACED = ownFreeze([["fetch", window.fetch], ["confirm", window.confirm]].filter(([name, fn]) => !isBrowsers(fn, name)).map(([name]) => name));
   const confirmReplaced = REPLACED.includes("confirm");
-  const subtleUsable = Boolean(ownSubtle) && isBrowsers(ownSubtle.verify, "verify") && isBrowsers(ownSubtle.importKey, "importKey")
-    && isBrowsers(TextDecoder.prototype.decode, "decode") && isBrowsers(window.atob, "atob") && isBrowsers(Reflect.apply, "apply")
-    && isBrowsers(ownArrayBuffer, "arrayBuffer") && isBrowsers(ownText, "text") && isBrowsers(ownCharCodeAt, "charCodeAt");
 
   const script = document.currentScript || document.querySelector("script[data-site-id]");
   const siteId = script?.dataset.siteId;
@@ -75,7 +66,15 @@
     pauseMs: whole(LIMIT_OPTIONS.pauseMs, 0) ? LIMIT_OPTIONS.pauseMs : 30000,
   };
 
-  const cdnBase = new URL("..", script.src);
+  const toolsAttr = script.dataset.tools;
+  let toolsUrl;
+  try {
+    toolsUrl = toolsAttr === undefined
+      ? new URL(`manifests/${encodeURIComponent(siteId)}.json`, new URL("..", script.src))
+      : new URL(toolsAttr, script.src);
+  } catch {
+    toolsUrl = undefined;
+  }
 
 
   function findModelContext() {
@@ -2725,59 +2724,6 @@
   }
 
 
-
-  const MANIFEST_KEYS = ownFreeze({
-  });
-  const fromBase64 = (text) => {
-    const binary = ownAtob(text);
-    const bytes = new Uint8Array(binary.length);
-    for (let i = 0; i < binary.length; i++) bytes[i] = ownApply(ownCharCodeAt, binary, [i]);
-    return bytes;
-  };
-  const fromBase64Url = (text) => {
-    let plain = "";
-    for (let i = 0; i < text.length; i++) plain += text[i] === "-" ? "+" : text[i] === "_" ? "/" : text[i];
-    while (plain.length % 4 !== 0) plain += "=";
-    return fromBase64(plain);
-  };
-
-  async function signatureProblem(bytes, manifestUrl) {
-    if (!subtleUsable) return "this page cannot check a signature: WebCrypto is missing (it needs https) or another script replaced it";
-    let doc;
-    try {
-      const answer = await ownFetch(new URL(`${manifestUrl.href}.sig`), { credentials: "omit" });
-      if (!answer.ok) {
-        answer.body?.cancel().catch(() => {});      // its body is not wanted: do not leave the request open
-        return `it has no signature (HTTP ${answer.status} for ${manifestUrl.pathname}.sig)`;
-      }
-      doc = ownParse(await ownApply(ownText, answer, []), NO_PROTOTYPE);
-    } catch (err) {
-      return `its signature could not be read (${err?.message ?? err})`;
-    }
-    if (!isObject(doc) || doc.alg !== "ES256" || typeof doc.kid !== "string" || typeof doc.sig !== "string") {
-      return "its signature file is not one this loader reads (it wants alg ES256, a kid and a sig)";
-    }
-    if (!ownHasOwn(MANIFEST_KEYS, doc.kid)) return `it is signed with key ${doc.kid.slice(0, 32)}, which this loader does not know`;
-    try {
-      const key = await ownImportKey("spki", fromBase64(MANIFEST_KEYS[doc.kid]), { name: "ECDSA", namedCurve: "P-256" }, false, ["verify"]);
-      const good = await ownVerify({ name: "ECDSA", hash: "SHA-256" }, key, fromBase64Url(doc.sig), bytes);
-      return good ? undefined : "its signature does not match it (the file was changed after it was signed, or signed with another key)";
-    } catch (err) {
-      return `its signature could not be checked (${err?.message ?? err})`;
-    }
-  }
-
-  function reportUnsigned(problem) {
-    console.error(LOG, `the manifest of ${siteId} has no good signature, so no tools were registered: ${problem}`);
-    document.documentElement.dataset.webmcpForgeMode = "unsigned";
-    window.__webmcpForgeLoader = ownFreeze({
-      mode: "unsigned",
-      siteId,
-      get tools() { return []; },
-      unregisterAll: () => {},
-    });
-  }
-
   const NO_PROTOTYPE = (key, value) => {
     if (value === null || typeof value !== "object" || Array.isArray(value)) return value;
     const bare = ownCreate(null);
@@ -2794,13 +2740,9 @@
     const found = await getModelContext();
     if (!found) return reportUnsupported();
     const { mc, runtime } = found;
-    const manifestUrl = new URL(`manifests/${encodeURIComponent(siteId)}.json`, cdnBase);
-    const bytes = await ownFetch(manifestUrl, { credentials: "omit" })
+    if (!toolsUrl) return console.error(LOG, `data-tools is not an address (${ownStringify(toolsAttr)}), so no tools were registered for ${siteId}`);
+    const bytes = await ownFetch(toolsUrl, { credentials: "omit", cache: "no-cache" })
       .then((r) => (r.ok ? ownApply(ownArrayBuffer, r, []) : Promise.reject(new Error(`manifest HTTP ${r.status}`))));
-    if (ownKeys(MANIFEST_KEYS).length > 0) {
-      const problem = await signatureProblem(bytes, manifestUrl);
-      if (problem) return reportUnsigned(problem);
-    }
     const manifest = deepFreeze(ownParse(ownDecode(bytes), NO_PROTOTYPE));
 
     if (!SCHEMA_VERSIONS.includes(manifest.schema_version)) {

@@ -3,7 +3,7 @@
 Short story. Almost no visitor's browser has WebMCP yet, so for almost every visitor the full loader (about 60 KB
 gzipped) only wrote one line and stopped. The small first file looks for WebMCP the way the full loader does. When
 there is none, it writes the same line and the full loader is never downloaded. When there is one, it adds the full
-loader's tag: with the hash that `webmcp-forge-publish upload-loader` writes into it, the page's nonce, and the site id.
+loader's tag: with the hash that `webmcp-forge-publish export` writes into it, the page's nonce, and the site id.
 
 Each test serves the small file at /loader/webmcp-forge.js and puts its tag in the page (no full loader tag). The harness
 serves the full loader at /loader/webmcp-forge-loader.js, and `page.site.hits` shows whether it was asked for.
@@ -33,7 +33,7 @@ def sri(data: bytes) -> str:
 
 
 def with_hash(value: str) -> str:
-    """The small file as `upload-loader` writes it, with this hash for the full loader."""
+    """The small file as `export` writes it, with this hash for the full loader."""
     assert STUB.count('const LOADER_INTEGRITY = "";') == 1
     return STUB.replace('const LOADER_INTEGRITY = "";', f'const LOADER_INTEGRITY = "{value}";')
 

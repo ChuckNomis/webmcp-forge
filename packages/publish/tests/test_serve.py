@@ -1,4 +1,4 @@
-"""`webmcp-forge-publish serve`: the loader and the published manifests, the way the CDN serves them."""
+"""`webmcp-forge-publish serve`: the loader and the published manifests, with the headers the loader needs from another origin."""
 import http.client
 import json
 import threading

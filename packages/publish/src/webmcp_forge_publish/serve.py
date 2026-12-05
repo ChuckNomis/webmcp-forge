@@ -1,4 +1,4 @@
-"""A small local stand-in for the CDN: the loader and the published manifests, with the headers the loader needs.
+"""A small local server for trying tools: the loader and the published manifests, with the headers the loader needs.
 
 The page that loads the loader is on one origin and the loader is on another, so the browser needs
 `Access-Control-Allow-Origin` on EVERY answer, errors too (without it a 404 shows up as a CORS error and

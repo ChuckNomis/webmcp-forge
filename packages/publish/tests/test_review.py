@@ -534,7 +534,7 @@ def test_one_draft_that_breaks_the_loading_code_does_not_stop_the_others(tmp_pat
 
 def publish_argument(page: str) -> str | None:
     """The path argument of the publish command shown on the page, as a person copies it."""
-    match = re.search(r"uv run webmcp-forge-publish publish (.*?) --approve", page)
+    match = re.search(r"uv run webmcp-forge-publish export (.*?) --approve", page)
     return None if match is None else html.unescape(match.group(1))
 
 
@@ -563,17 +563,6 @@ def test_a_path_no_quoting_fits_both_shells_gets_no_command_but_the_hash(tmp_pat
 
     assert publish_argument(html) is None
     assert f"--expect-sha256 {review.sha256[:12]}" in html
-
-
-def test_the_publish_command_has_the_record_when_given(tmp_path):
-    review = load_draft(put_draft(tmp_path / "site"))
-
-    html = render_page([review], generated_at="x", record=Path("site-record.json"))
-
-    assert "publish" in html and "--record site-record.json --approve" in html
-    assert "--record" not in render_page([review], generated_at="x")
-    odd = render_page([review], generated_at="x", record=Path("it's $HOME/r.json"))   # no quoting fits both shells
-    assert publish_argument(odd) is None and "your site record file" in odd
 
 
 # --- the command -------------------------------------------------------------------------------
@@ -818,17 +807,11 @@ def test_false_to_zero_and_long_safety_values_are_shown(tmp_path, draft):
     assert f"Changed: {draft['manifest']['tools'][1]['name']}.x: false -> 0" in text
 
 
-@pytest.mark.parametrize("why, asks", [("a reason", True), (None, False)])
-def test_the_badge_and_the_owner_page_use_the_shared_loader_rule(monkeypatch, why, asks):
+def test_the_badge_uses_the_shared_loader_rule():
     """Its cases run in schema/tests/test_approval.py and in the loader (test_loader_risk.py), so they cannot drift (#206)."""
-    from webmcp_forge_publish import owner, review
+    from webmcp_forge_publish import review
     from webmcp_forge_schema.approval import loader_asks_why
-    assert review._loader_asks_why is owner._loader_asks_why is loader_asks_why
-    calls = []
-    monkeypatch.setattr(owner, "_loader_asks_why", lambda *args: calls.append(args) or why)
-    action = {"type": "api_call", "request": {"method": "GET", "path": "/api/me"}}
-    assert owner._asks({"action": action}, ["https://shop.example"]) is asks
-    assert calls == [(action, ["https://shop.example"])]       # the owner page asks the rule, with the site's origins (#230)
+    assert review._loader_asks_why is loader_asks_why
 
 
 def test_the_auth_evidence_panel_shows_each_header_escaped_and_only_when_present(tmp_path, draft):

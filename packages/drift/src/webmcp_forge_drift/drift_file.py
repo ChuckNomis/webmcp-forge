@@ -11,8 +11,8 @@ Example (`examples/golden-fork-local.drift.json`):
 
 - `site_id`: the manifest's site id.
 - `site`: the address of the live site (scheme and host, no path).
-- `manifest` (optional): where to read the manifest, a path or an https address. Default: the CDN's
-  `manifests/<site_id>.json`.
+- `manifest` (optional): where to read the manifest, a path or an https address (the site's
+  `tools.json`).
 - `permission` (needed for any site but localhost): `{"site", "approved_by", "date"}` (see `permission.py`).
 - `pages` (optional): a real page for each route that has a `{placeholder}` in the manifest's `available_on`.
 - `samples` (optional): the saved input to call each read-only tool with, by tool name.

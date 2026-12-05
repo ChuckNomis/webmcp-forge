@@ -36,7 +36,7 @@ To see a whole run in one place, `webmcp-forge-run collect` copies a run's files
 | [`explorer/`](explorer/) | `webmcp-forge-explorer` | Scans a site by using it. Built so far: a Chrome starter, the safety guard, the permission file, a fake identity, a step script, the recorder, `build_site_map` (writes what it saw into a site map, optional `steps`, `flows`, request `role`, `scan.explorer`), the agent graph with resume, the command `webmcp-forge-explore <url> --site-id ID`, and `webmcp-forge-replay` (replays a draft's safe `dom_simulation` tools through the real loader and notes in review_notes which ones fail, and writes the check of each tool to the draft's `checks`: two calls of a plain GET, two page loads of a DOM tool, #374; with `--repair N` the drafter repairs the failed tools, or an explore request is added for them, and the draft is replayed again, at most 2 rounds, #486) (tested with a scripted model; phase 3 ran it with a real model on golden and silver: scores lower than the scanner's, results in an internal note (not in this repo)) | [explorer/README.md](explorer/README.md) |
 | [`drift/`](drift/) | `webmcp-forge-drift` | The drift check of a **live** manifest (E1 of the MVP design, #139), run by hand. `check` opens a site's pages in a headless Chromium with the real loader and the manifest, calls each plain read tool (a `GET`) once with a saved sample, counts what the selectors of each form and DOM tool match, and never runs anything that writes (a `POST`, a form, a click: never called, and any write the browser tries is refused). It writes a small JSON and a text summary per site and exits 0 (nothing broken), 1 (drift), 2 (bad input) or 3 (could not run). Running it every night in the cloud is not built (taken out until a site is live; PR #228 has it) (commands: `webmcp-forge-drift check`, `webmcp-forge-drift browser-check`). The same package has `webmcp-forge-try` (#239): it runs the tools of a plan file through the real loader and writes `report.html` (per tool: its answer, the requests, what changed on the page, a screenshot before and after with the changes boxed in red), `try.json`, a video and a Playwright trace; `--watch` opens a visible browser with a panel and red boxes, `--step` waits before each tool; writes are refused unless `--allow-writes` and never go to checkout, contact, account, sign-up, newsletter or chat places | [drift/README.md](drift/README.md) |
 | [`run/`](run/) | `webmcp-forge-run` | One folder and one page for a whole run (#256). `collect` copies a run's site map, draft, review page, manifest and try folders into `out/runs/<site_id>/<run_name>/` (copy only) and builds `run.html`: five stage boxes (scan, draft, review, published, try) and one row per tool, joined by name through every stage, with the first place its chain breaks and a link to its card in the try report. `page` builds it again from a folder the stages wrote into, `new` makes an empty run folder, and `out/runs/index.html` lists every run. These run no stage: no AI, no AWS, no browser, no network (commands: `webmcp-forge-run collect`, `webmcp-forge-run page`, `webmcp-forge-run new`). `webmcp-forge-run ui` (#516) is a local web page that starts the same stage commands of a whole run from a URL and shows each stage with its log, a Stop button and a link to `run.html` | [run/README.md](run/README.md) |
-| [`publish/`](publish/) | `webmcp-forge-publish` | `review` builds one HTML page that shows drafts to a person (each tool, its inputs and safety flags, the check results, and a "Check these" list with tick boxes; no server). `publish` checks a reviewed draft again and, when a person approves, writes its manifest to `manifests/<site_id>.json`; `serve` serves that folder next to the loader like the CDN; `upload` checks a published manifest again and puts it on the CDN's S3 bucket, which keeps the last 10 versions; `rollback` puts an earlier version back and `off` publishes the live manifest with no tools (or without some) as a kill switch; `build-loader` builds the loader file from its source in `loader/src/` (#719); `upload-loader` puts the loader and its small first file (#570) on the CDN as versioned files that never change and prints the script tags with their `integrity` hashes (#40) (commands: `webmcp-forge-publish review`, `webmcp-forge-publish publish`, `webmcp-forge-publish serve`, `webmcp-forge-publish upload`, `webmcp-forge-publish rollback`, `webmcp-forge-publish off`, `webmcp-forge-publish build-loader`, `webmcp-forge-publish upload-loader`) | [publish/README.md](publish/README.md) |
+| [`publish/`](publish/) | `webmcp-forge-publish` | `review` builds one HTML page that shows drafts to a person (each tool, its inputs and safety flags, the check results, and a "Check these" list with tick boxes; no server). `export` checks a reviewed draft again and, when a person approves, writes the folder a site owner hosts: the runtime, its small first file, `tools.json`, `tools.md` and `DEPLOY.md`. `publish` runs the same checks and writes the manifest alone to `manifests/<site_id>.json`; `serve` serves that folder next to the loader on this computer; `build-loader` builds the loader file from its source in `loader/src/` (#719) (commands: `webmcp-forge-publish review`, `webmcp-forge-publish export`, `webmcp-forge-publish publish`, `webmcp-forge-publish serve`, `webmcp-forge-publish build-loader`) | [publish/README.md](publish/README.md) |
 
 `scanner` and `drafter` never import each other. They only talk through files, and
 `schema` defines what those files look like. That is why you can re-run the drafter on an old
@@ -67,26 +67,20 @@ uv run webmcp-forge-draft out/restful-booker-local/site-map.json --model "$WEBMC
 #    by default one small call per distinct thing on the site, then a merge (--flow units);
 #    --flow single is one long conversation, cheaper (see `drafter/README.md`, "The unit flow")
 
-# 5. read the drafts as one page, then publish the one you approve (see publish/README.md)
+# 5. read the drafts as one page, then export the one you approve (see publish/README.md)
 uv run webmcp-forge-publish review          # writes out/review.html from every draft under out/; open it in a browser
-uv run webmcp-forge-publish publish out/restful-booker-local/scan-result.json --approve --expect-sha256 <from the page>
+uv run webmcp-forge-publish export out/restful-booker-local/scan-result.json --approve --expect-sha256 <from the page>
 
-# 6. put the published manifest on the CDN (needs AWS sign-in; --dry-run first calls nothing):
-#    bucket and address: WEBMCP_FORGE_CDN_BUCKET / WEBMCP_FORGE_CDN_URL, or --bucket / --cdn-url
-uv run webmcp-forge-publish upload restful-booker-local --dry-run
+# 6. put the folder on your site: out/restful-booker-local/export/DEPLOY.md has the one tag to add and the steps
+#    (a developer, WordPress, Wix, Shopify). To turn the tools off: remove the tag, or set "tools": [] in tools.json.
+#    To try a manifest on this computer first: `publish --approve` writes manifests/<site_id>.json for `serve`.
 
-# 7. a live tool misbehaves? turn it off (or all tools), and put an earlier version back later
-#    (these change the bucket only, not the file in git; the command says what to do about that):
-uv run webmcp-forge-publish off restful-booker-local --tool create_booking
-uv run webmcp-forge-publish rollback restful-booker-local --list
-uv run webmcp-forge-publish rollback restful-booker-local
-
-# 8. is a published manifest still right on the live site? (reads only; never runs anything that writes.
+# 7. is a published manifest still right on the live site? (reads only; never runs anything that writes.
 #    A site other than localhost needs the owner's permission record, see drift/README.md.)
 uv run webmcp-forge-drift check golden-fork-local --manifest ../manifests/golden-fork-local.json \
     --drift-file drift/examples/golden-fork-local.drift.json
 
-# 9. watch the tools of a plan run, with a report of what each did to the page (add --watch to see it live)
+# 8. watch the tools of a plan run, with a report of what each did to the page (add --watch to see it live)
 uv run webmcp-forge-try golden-fork-local --manifest ../manifests/golden-fork-local.json \
     --plan drift/examples/golden-fork-local.try-plan.json --site http://localhost:8090 --allow-writes
 ```
@@ -104,8 +98,8 @@ uv run pytest -q                     # everything, including real Chromium tests
 
 The agent's tests use a scripted fake model, so they never call AWS.
 
-The drift check (`drift/`) has fast tests (191: the rule that nothing which writes is ever called, the report, the files,
-a fake S3, the Dockerfile and the Terraform text) and browser tests on a tiny local site with the real loader
+The drift check (`drift/`) has fast tests (the rule that nothing which writes is ever called, the report, the files)
+and browser tests on a tiny local site with the real loader
 (`uv run pytest drift -m browser -q`, about 20 seconds). See [drift/README.md](drift/README.md).
 
 The loader (the script a client site loads to register the published tools) has its own browser
@@ -241,7 +235,7 @@ should take `playwright_browser` the same way instead of calling `sync_playwrigh
 - Whether an `api_call` needs approval comes from its own request (method, path, query, body)
   (`webmcp_forge_schema/approval.py`, #214); a safe-looking button never frees a write. Its strictest level
   (`person`) is the loader's own rule, which the loader enforces whatever the draft says; the rest is
-  enforced by the validator and by `webmcp-forge-publish` (`publish`, `upload` and `rollback`, also without a
+  enforced by the validator and by `webmcp-forge-publish` (`publish` and `export`, also without a
   site map, #234) through `consequential` and `requires_end_user_approval`.
 - A `consequential` tool (orders, payments, messages, deletes) needs end-user approval. Today the
   loader asks every time with a box (`window.confirm`). *Planned, not built (#173):* approval by
@@ -251,24 +245,15 @@ should take `playwright_browser` the same way instead of calling `sync_playwrigh
 - `webmcp-forge-publish review` only reads drafts and site-maps. Its page escapes every word from the site and
   the model, loads nothing from the network and lets only its own script run (a Content-Security-Policy
   with the script's hash). The page holds site data, so it goes in `out/` and is never committed.
-- `webmcp-forge-publish upload` is the one command that changes something live. It checks the manifest again
-  first, uploads nothing unless you name the bucket, never deletes anything (older versions stay in the
-  bucket), and `--dry-run` makes no AWS call. Its tests use a fake S3 and never reach AWS.
-- `webmcp-forge-publish upload-loader` changes the loader that customer pages run (#40), and its small first file (#570). It never changes a version that is
-  already on the CDN (a conditional put, and it refuses other content under a version that is taken), so a page whose
-  tag pins a version with its `integrity` hash keeps that exact file. `--dry-run` makes no AWS call. Its tests use a
-  fake S3.
-- `webmcp-forge-publish rollback` and `webmcp-forge-publish off` also change something live, and like `upload` they never
-  delete anything: `rollback` copies an earlier version on top, `off` puts the live manifest back with its tools
-  list emptied (or without the tools you named). Neither touches the file in git, so the live manifest then
-  differs from it, and a later `upload` of the git file would undo the change; the commands say so. `--dry-run`
-  reads S3 but writes nothing. Their tests use a fake S3 and never reach AWS.
+- `webmcp-forge-publish export` changes nothing live: it writes a folder on this computer, and the site owner
+  decides when to put it on the site. It refuses what `publish` refuses, writes nothing without `--approve`, and
+  refuses a runtime that is not the build of `loader/src/`. The small first file pins the runtime next to it with
+  its `sha384` hash, so a changed runtime file does not run.
 - `webmcp-forge-drift` only reads. It calls a tool only if it is a plain `GET` that the manifest does not mark consequential,
   and never a `POST`, a form, a DOM step or a bridge tool (their selectors are only counted). The browser it starts
   refuses every request that is not a `GET`, `HEAD` or `OPTIONS`, switches off page beacons, and never reaches the cloud
   metadata addresses. A site other than localhost is opened only with the owner's permission record (a stand-in for the
-  site record, #142). Its tests use a tiny local site and a fake S3 and never reach AWS; the Terraform and the container
-  are code only and have not been applied. See `drift/README.md`.
+  site record, #142). Its tests use a tiny local site. See `drift/README.md`.
 
 ## Payments and agent wallets
 
@@ -384,7 +369,7 @@ These were agreed at the start and still hold:
   --login-user NAME`, password from `WEBMCP_FORGE_LOGIN_PASSWORD`; see "Scanning behind a login" in
   `scanner/README.md`). Still open: a saved browser session
   (`--storage-state`) for two-factor or single sign-on logins.
-- Drift detection (find a published tool that stopped working). **The check is built (2026-11-03, #139 and #44):** `webmcp-forge-drift check` (see `drift/README.md`) checks a live manifest when a person runs it. Not built: running it every night in the cloud (taken out until a site is live; PR #228 has it) and an alert (E2, #140). Who approves a change after drift is found: the same path as any change, a person reads the review page and runs `webmcp-forge-publish publish --approve`, then `upload`; the undo tools are `webmcp-forge-publish rollback` and `off` (#138). Still missing: a login for tools behind one and a check of the answer's shape.
+- Drift detection (find a published tool that stopped working). **The check is built (2026-11-03, #139 and #44):** `webmcp-forge-drift check` (see `drift/README.md`) checks a live manifest when a person runs it. Not built: running it every night in the cloud (taken out until a site is live; PR #228 has it) and an alert (E2, #140). Who approves a change after drift is found: the same path as any change, a person reads the review page and runs `webmcp-forge-publish export --approve`, then puts the new folder on the site; to turn tools off at once, empty `tools` in the site's `tools.json` or remove the tag (#138). Still missing: a login for tools behind one and a check of the answer's shape.
 - Per-page agent runs with a merge step, and a measured token budget (see the plan's follow-ups).
 
 ## Keeping the docs true

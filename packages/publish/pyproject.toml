@@ -1,10 +1,10 @@
 [project]
 name = "webmcp-forge-publish"
 version = "0.1.0"
-description = "Approve a reviewed scan-result draft, put its manifest in manifests/, upload it to the CDN bucket, and serve it locally next to the loader"
+description = "Review drafts, export the approved tools as a folder a site hosts itself, and serve a manifest locally next to the loader"
 requires-python = ">=3.14"
 license = "Apache-2.0"
-dependencies = ["webmcp-forge-schema", "webmcp-forge-drafter", "boto3"]
+dependencies = ["webmcp-forge-schema", "webmcp-forge-drafter"]
 
 [project.scripts]
 webmcp-forge-publish = "webmcp_forge_publish.cli:main"

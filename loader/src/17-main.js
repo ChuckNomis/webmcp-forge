@@ -1,72 +1,9 @@
-  // 17-main.js: The main part: fetch and check the manifest (its signature too, once a key is built in, #41), register
+  // 17-main.js: The main part: fetch and check the manifest, register
   // the tools of this route, follow route changes, and publish window.__webmcpForgeLoader. It closes the scope that
   // 00-start.js opens.
   // All parts share one scope: `webmcp-forge-publish build-loader` joins loader/src/*.js in name order into
   // loader/webmcp-forge-loader.js.
   // ---- main ----
-
-  // ---- signed manifests (#41) ----
-
-  // The public keys a manifest's signature is checked with, by key id; `webmcp-forge-publish signing-key` prints the line to
-  // add. Empty, as today: no signature is checked, because no signing key exists yet (decision 2026-11-02). With a key
-  // here, the loader registers nothing for a manifest without a good signature (`manifests/<site_id>.json.sig`, which
-  // `webmcp-forge-publish upload --sign-key` makes with the KMS key), so whoever can write to the bucket but not use the key
-  // cannot change the tools.
-  const MANIFEST_KEYS = ownFreeze({
-    // "<key id>": "<base64 DER public key>",
-  });
-  // With our own copies only (no string method the page could replace between start-up and the check)
-  const fromBase64 = (text) => {
-    const binary = ownAtob(text);
-    const bytes = new Uint8Array(binary.length);
-    for (let i = 0; i < binary.length; i++) bytes[i] = ownApply(ownCharCodeAt, binary, [i]);
-    return bytes;
-  };
-  const fromBase64Url = (text) => {
-    let plain = "";
-    for (let i = 0; i < text.length; i++) plain += text[i] === "-" ? "+" : text[i] === "_" ? "/" : text[i];
-    while (plain.length % 4 !== 0) plain += "=";
-    return fromBase64(plain);
-  };
-
-  // Why the signature of the manifest does not check, or undefined when it does. `bytes` are the file's exact bytes.
-  async function signatureProblem(bytes, manifestUrl) {
-    if (!subtleUsable) return "this page cannot check a signature: WebCrypto is missing (it needs https) or another script replaced it";
-    let doc;
-    try {
-      const answer = await ownFetch(new URL(`${manifestUrl.href}.sig`), { credentials: "omit" });
-      if (!answer.ok) {
-        answer.body?.cancel().catch(() => {});      // its body is not wanted: do not leave the request open
-        return `it has no signature (HTTP ${answer.status} for ${manifestUrl.pathname}.sig)`;
-      }
-      doc = ownParse(await ownApply(ownText, answer, []), NO_PROTOTYPE);
-    } catch (err) {
-      return `its signature could not be read (${err?.message ?? err})`;
-    }
-    if (!isObject(doc) || doc.alg !== "ES256" || typeof doc.kid !== "string" || typeof doc.sig !== "string") {
-      return "its signature file is not one this loader reads (it wants alg ES256, a kid and a sig)";
-    }
-    if (!ownHasOwn(MANIFEST_KEYS, doc.kid)) return `it is signed with key ${doc.kid.slice(0, 32)}, which this loader does not know`;
-    try {
-      const key = await ownImportKey("spki", fromBase64(MANIFEST_KEYS[doc.kid]), { name: "ECDSA", namedCurve: "P-256" }, false, ["verify"]);
-      const good = await ownVerify({ name: "ECDSA", hash: "SHA-256" }, key, fromBase64Url(doc.sig), bytes);
-      return good ? undefined : "its signature does not match it (the file was changed after it was signed, or signed with another key)";
-    } catch (err) {
-      return `its signature could not be checked (${err?.message ?? err})`;
-    }
-  }
-
-  // Not a browser problem but the site's (or an attack on it): an error line, and no tools
-  function reportUnsigned(problem) {
-    console.error(LOG, `the manifest of ${siteId} has no good signature, so no tools were registered: ${problem}`);
-    document.documentElement.dataset.webmcpForgeMode = "unsigned";
-    window.__webmcpForgeLoader = ownFreeze({
-      mode: "unsigned",
-      siteId,
-      get tools() { return []; },
-      unregisterAll: () => {},
-    });
-  }
 
   // #128: the checked manifest is made of objects with no prototype, so a key another script put on Object.prototype
   // (a `query`, a `navigate_to`) is never read as the manifest's, and it is frozen, so nothing can change it later (the
@@ -88,14 +25,10 @@
     const found = await getModelContext();
     if (!found) return reportUnsupported();
     const { mc, runtime } = found;
-    const manifestUrl = new URL(`manifests/${encodeURIComponent(siteId)}.json`, cdnBase);
-    const bytes = await ownFetch(manifestUrl, { credentials: "omit" })
+    if (!toolsUrl) return console.error(LOG, `data-tools is not an address (${ownStringify(toolsAttr)}), so no tools were registered for ${siteId}`);
+    // no-cache: the browser asks the server each time, so a changed or emptied tools file counts at the next page load
+    const bytes = await ownFetch(toolsUrl, { credentials: "omit", cache: "no-cache" })
       .then((r) => (r.ok ? ownApply(ownArrayBuffer, r, []) : Promise.reject(new Error(`manifest HTTP ${r.status}`))));
-    // #41: with a key built in, a manifest whose signature does not check registers nothing
-    if (ownKeys(MANIFEST_KEYS).length > 0) {
-      const problem = await signatureProblem(bytes, manifestUrl);
-      if (problem) return reportUnsigned(problem);
-    }
     const manifest = deepFreeze(ownParse(ownDecode(bytes), NO_PROTOTYPE));
 
     if (!SCHEMA_VERSIONS.includes(manifest.schema_version)) {

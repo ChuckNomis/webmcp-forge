@@ -1,6 +1,6 @@
 """Build the loader file from its source (#719): `loader/src/*.js` -> `loader/webmcp-forge-loader.js`.
 
-The source keeps every comment. The file that goes to the CDN (and that every other part loads) is the parts joined
+The source keeps every comment. The file that `export` copies (and that every other part loads) is the parts joined
 in name order, with each line that is only a comment removed. Nothing else changes: no minify, no renamed names, no
 moved code, so the built file stays readable and its line order is the source's.
 

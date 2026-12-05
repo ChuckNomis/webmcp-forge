@@ -11,7 +11,6 @@ import hashlib
 import html
 import json
 import re
-from pathlib import Path
 from typing import Any
 from urllib.parse import SplitResult, urlsplit
 
@@ -490,7 +489,7 @@ def _pages(draft_index: int, draft: DraftReview) -> str:
     return "".join(parts)
 
 
-def _draft_section(draft_index: int, draft: DraftReview, record: Path | None = None) -> str:
+def _draft_section(draft_index: int, draft: DraftReview) -> str:
     head = f'<div class="site-head"><h2 id="d{draft_index}-h">{e(draft.site_id)}</h2>{_status(draft)}</div>'
     if draft.read_error:
         return (f'<section class="site" id="d{draft_index}" aria-labelledby="d{draft_index}-h">{head}'
@@ -503,19 +502,16 @@ def _draft_section(draft_index: int, draft: DraftReview, record: Path | None = N
                      "<p>Fix the draft (or run the agent again), then build this page again.</p></div>")
     else:
         flags = f"--approve --expect-sha256 {(draft.sha256 or '')[:12]}"
-        rec = shell_arg(str(record)) if record is not None else None
-        if record is not None:
-            flags = f"--record {rec or '<your site record file>'} {flags}"
-        arg = shell_arg(draft.label) if record is None or rec is not None else None   # no quoting fits: no command
-        how = (f"<pre><code>{e(f'uv run webmcp-forge-publish publish {arg} {flags}')}</code></pre>" if arg is not None else
-               f"<p>Run <code>webmcp-forge-publish publish</code> on this file with <code>{e(flags)}</code>. Its path needs "
+        arg = shell_arg(draft.label)   # None: no quoting fits both shells, so no command
+        how = (f"<pre><code>{e(f'uv run webmcp-forge-publish export {arg} {flags}')}</code></pre>" if arg is not None else
+               f"<p>Run <code>webmcp-forge-publish export</code> on this file with <code>{e(flags)}</code>. Its path needs "
                "quoting that differs between bash and PowerShell, so no command is shown.</p>")
-        parts.append(f'<div class="publish"><h3>To publish it after your review</h3>{how}'
+        parts.append(f'<div class="publish"><h3>To export it after your review</h3>{how}'
                      "<p class=\"muted\">Run it from the folder you built this page in. The hash ties your approval to "
-                     "this exact file: if the file changes, publish refuses it.</p>"
+                     "this exact file: if the file changes, export refuses it. It writes the folder for your site and its DEPLOY.md.</p>"
                      "<p class=\"muted\">To try the tools on the real site first, add <code>--preview</code>: only visitors "
                      "who open a page of the site with <code>?webmcp-forge=preview</code> (or have the cookie "
-                     "<code>webmcp_forge_preview=1</code>) get them, until you publish again without it (#319).</p></div>")
+                     "<code>webmcp_forge_preview=1</code>) get them, until you export again without it (#319).</p></div>")
     if draft.changes:
         items = "".join(f"<li>{e(c)}</li>" for c in draft.changes)
         parts.append(f'<div class="problems"><h3>Hand edits since the drafter wrote it</h3><ul>{items}</ul></div>')
@@ -551,11 +547,11 @@ def _draft_section(draft_index: int, draft: DraftReview, record: Path | None = N
     return f'<section class="site" id="d{draft_index}" aria-labelledby="d{draft_index}-h">{"".join(parts)}</section>'
 
 
-def _safe_section(draft_index: int, draft: DraftReview, record: Path | None = None) -> str:
+def _safe_section(draft_index: int, draft: DraftReview) -> str:
     """One draft's section. If this code fails on it: a box that says so, `draft.render_error` is set (so nothing
     calls it ready), and the other drafts still show."""
     try:
-        return _draft_section(draft_index, draft, record)
+        return _draft_section(draft_index, draft)
     except Exception as exc:
         draft.render_error = f"{type(exc).__name__}: {exc}"
         return (f'<section class="site" id="d{draft_index}" aria-labelledby="d{draft_index}-h">'
@@ -743,9 +739,9 @@ SCRIPT = """
 """
 
 
-def render_page(drafts: list[DraftReview], *, generated_at: str, record: Path | None = None) -> str:
+def render_page(drafts: list[DraftReview], *, generated_at: str) -> str:
     """The whole page as one string. Same drafts and time in, same page out."""
-    sections = "".join(_safe_section(i, d, record) for i, d in enumerate(drafts, 1))   # first: it may set render_error
+    sections = "".join(_safe_section(i, d) for i, d in enumerate(drafts, 1))   # first: it may set render_error
     side = _side(drafts)
     tools = sum(len(d.tools) for d in drafts)
     decide = sum(t.must_check for d in drafts for t in d.tools)

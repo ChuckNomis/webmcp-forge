@@ -133,14 +133,14 @@ def test_the_summary_names_the_sites_that_may_frame_the_site(draft, site_map):
     assert check_draft(draft, site_map).errors == []   # a listed partner is allowed by the schema and the validator
 
 
-# check_manifest: the checks that need the manifest alone (what `upload` runs again on the published file)
+# check_manifest: the checks that need the manifest alone (for a manifest file outside a draft)
 
 def test_the_manifest_of_a_good_draft_has_no_errors(draft):
     assert check_manifest(draft["manifest"], expected_site_id="restful-booker-local") == []
 
 
 def test_an_approval_sentence_must_name_inputs_of_its_tool(draft):
-    """#105: `upload` checks a hand-edited manifest too: a placeholder that is not an input would always show "(not given)"."""
+    """#105: `check_manifest` checks a hand-edited manifest too: a placeholder that is not an input would always show "(not given)"."""
     [booking] = [t for t in draft["manifest"]["tools"] if t["name"] == "create_booking"]
     booking["approval"] = {"summary": "Book room {{roomid}} from {{checkin}}.", "terms": ["checkin", "checkout"]}
     assert check_manifest(draft["manifest"]) == []
@@ -198,7 +198,7 @@ def test_the_site_id_must_be_the_one_that_was_asked_for(draft):
 
 
 def test_a_manifest_without_tools_passes_when_the_off_switch_asks_for_it(draft):
-    """`off` and `rollback` may put a manifest with no tools live; `publish` and `upload` never may (the test above)."""
+    """A manifest turned off on purpose may have no tools; `publish` and `export` never write one (the test above)."""
     draft["manifest"]["tools"] = []
 
     assert check_manifest(draft["manifest"], expected_site_id="restful-booker-local", allow_no_tools=True) == []

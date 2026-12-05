@@ -1,7 +1,7 @@
 """Publish a draft, serve it, and let the REAL loader in Chromium read it from another origin.
 
 This is the whole point of the command: a page on one origin loads the loader and the manifest from
-another (like the CDN), and the tools show up. A missing manifest must show as "HTTP 404", not as a
+another (a site that hosts the folder elsewhere), and the tools show up. A missing manifest must show as "HTTP 404", not as a
 CORS error, because the server answers errors with CORS headers too.
 """
 import copy
@@ -12,7 +12,7 @@ from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 import pytest
 from webmcp_forge_schema import EXAMPLES_DIR
 
-from webmcp_forge_publish import cdn as cdn_module
+from webmcp_forge_publish import export
 from webmcp_forge_publish.cli import main
 from webmcp_forge_publish.paths import default_loader
 from webmcp_forge_publish.serve import make_server
@@ -128,11 +128,11 @@ def test_a_manifest_that_was_not_published_shows_as_404_not_as_a_cors_error(publ
 
 @pytest.mark.parametrize("right", [True, False], ids=["right hash", "wrong hash"])
 def test_the_tag_with_the_integrity_hash_runs_only_that_exact_loader(publish_browser, cdn, tmp_path, right):
-    """#40: the tag that `upload-loader` prints (integrity and crossorigin) runs the loader; with another file's hash
+    """#40: the tag with the runtime's `integrity` and `crossorigin` (as `DEPLOY.md` gives it for Shopify) runs the loader; with another file's hash
     the browser does not run it at all."""
     cdn_server, manifests = cdn
     body = default_loader().read_bytes()
-    hash_ = cdn_module.integrity(body if right else body + b"// changed")
+    hash_ = export.integrity(body if right else body + b"// changed")
     pages = page_server(cdn_server.server_address[1], "demo-site", f' integrity="{hash_}" crossorigin="anonymous"')
     try:
         draft = draft_for(f"http://127.0.0.1:{pages.server_address[1]}")
@@ -161,25 +161,31 @@ def test_the_tag_with_the_integrity_hash_runs_only_that_exact_loader(publish_bro
         pages.server_close()
 
 
-def bucket_server(bucket, manifests):
-    """The CDN for the test: the files `upload-loader` put in the fake bucket, and the published manifests, with CORS."""
+def site_server(folder):
+    """One site that hosts the export itself, as DEPLOY.md says: the page with the tag, /api/hello, and /webmcp-forge/*."""
     class Handler(BaseHTTPRequestHandler):
         def log_message(self, *a):
             pass
 
         def do_GET(self):
             self.server.paths.append(self.path)
-            name = self.path.lstrip("/")
-            if name.startswith("manifests/") and (manifests / name.removeprefix("manifests/")).is_file():
-                body, kind = (manifests / name.removeprefix("manifests/")).read_bytes(), "application/json"
+            if self.path == "/api/hello":
+                body, kind = b'{"hello": "world"}', "application/json"
+            elif self.path.startswith("/webmcp-forge/") and (folder / "webmcp-forge" / self.path.rsplit("/", 1)[1]).is_file():
+                name = self.path.rsplit("/", 1)[1]
+                body = (folder / "webmcp-forge" / name).read_bytes()
+                kind = "application/json" if name.endswith(".json") else "text/javascript; charset=utf-8"
+            elif self.path == "/":
+                deploy = (folder / "DEPLOY.md").read_text("utf-8")
+                tag = next(line for line in deploy.splitlines() if line.startswith("<script "))
+                body, kind = f"<!doctype html><html><head><meta charset=utf-8>{tag}</head><body>page</body></html>".encode(), "text/html"
             else:
-                body, kind = bucket.live_body(name), "text/javascript; charset=utf-8"
-            self.send_response(200 if body is not None else 404)
+                body, kind = b"not found", "text/plain"
+            self.send_response(404 if body == b"not found" else 200)
             self.send_header("Content-Type", kind)
-            self.send_header("Access-Control-Allow-Origin", "*")
-            self.send_header("Content-Length", str(len(body or b"")))
+            self.send_header("Content-Length", str(len(body)))
             self.end_headers()
-            self.wfile.write(body or b"")
+            self.wfile.write(body)
 
     server = ThreadingHTTPServer(("127.0.0.1", 0), Handler)
     server.paths = []
@@ -187,46 +193,29 @@ def bucket_server(bucket, manifests):
     return server
 
 
-def test_the_small_files_tag_from_upload_loader_loads_the_full_loader_and_the_tools_work(publish_browser, tmp_path, capsys):
-    """#570 end to end: the real loader files go through `upload-loader` into a fake bucket; a page on another origin
-    has the first tag that the command printed (the small file, with its hash; only the CDN's address is changed to
-    the test's); the small file adds the full loader's versioned file with its hash; a tool call works. Both files
-    are checked by the browser."""
-    import re
-
-    from s3_fakes import FakeBucket
-
-    bucket, manifests = FakeBucket("webmcp-forge-test-cdn-123456789012"), tmp_path / "manifest"
-    manifests.mkdir()
-    assert main(["upload-loader", "--bucket", "webmcp-forge-test-cdn-123456789012", "--cdn-url", "https://cdn.example"],
-                s3_client=bucket) == 0
-    printed = re.search(r'<script async src="https://cdn\.example/([^"]+)" (integrity="[^"]+" crossorigin="anonymous") '
-                        r'data-site-id="YOUR-SITE-ID"></script>', capsys.readouterr().out)
-    version = cdn_module.loader_version(default_loader().read_text("utf-8"))
-    assert printed and printed.group(1) == f"loader/webmcp-forge.v{version}.js"
-    cdn_server = bucket_server(bucket, manifests)
-    port = cdn_server.server_address[1]
-    tag = printed.group(0).replace("https://cdn.example", f"http://127.0.0.1:{port}").replace("YOUR-SITE-ID", "demo-site")
-    pages = page_server(port, "demo-site", tag=tag)          # the printed tag, async included
+def test_an_exported_folder_on_the_site_gives_the_page_its_tools(publish_browser, tmp_path):
+    """The whole self-hosted path: `export` writes the folder; the site serves it and the tag from DEPLOY.md; the small
+    file adds the full runtime (versioned name, its hash checked by the browser); the runtime reads tools.json next to
+    it; a tool call works."""
+    folder = tmp_path / "export"
+    site = site_server(folder)
     try:
-        draft = draft_for(f"http://127.0.0.1:{pages.server_address[1]}")
+        draft = draft_for(f"http://127.0.0.1:{site.server_address[1]}")
         path = tmp_path / "scan-result.json"
         path.write_text(json.dumps(draft), "utf-8")
-        assert main(["publish", str(path), "--manifest-dir", str(manifests), "--approve", "--allow-no-site-map"]) == 0
+        assert main(["export", str(path), "--out", str(folder), "--approve", "--allow-no-site-map"]) == 0
 
-        context, page = open_page(publish_browser, pages)
+        context, page = open_page(publish_browser, site)
         try:
             assert page.evaluate("window.__webmcpForgeLoader.mode") == "native"
             assert page.evaluate("Object.keys(window.__tools)") == ["hello"]
-            full = page.evaluate("document.querySelector('script[src*=\"webmcp-forge-loader.v\"]').integrity")
-            assert full == cdn_module.integrity(bucket.live_body(cdn_module.pinned_loader_key(version)))
-            assert cdn_server.paths[:2] == [f"/loader/webmcp-forge.v{version}.js", f"/loader/webmcp-forge-loader.v{version}.js"]
+            version = export.runtime_version()
+            assert site.paths[1:4] == ["/webmcp-forge/webmcp-forge.js", f"/webmcp-forge/webmcp-forge-loader.v{version}.js",
+                                       "/webmcp-forge/tools.json"]
             answer = page.evaluate("async () => JSON.parse((await window.__tools.hello.execute({}, {})).content[0].text)")
             assert answer["ok"] is True and answer["data"] == {"hello": "world"}
         finally:
             context.close()
     finally:
-        pages.shutdown()
-        pages.server_close()
-        cdn_server.shutdown()
-        cdn_server.server_close()
+        site.shutdown()
+        site.server_close()

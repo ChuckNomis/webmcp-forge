@@ -47,7 +47,6 @@ loader script and the manifest are sent without them).
 from __future__ import annotations
 
 import json
-import re
 import threading
 from collections.abc import Callable, Iterator
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
@@ -131,18 +130,11 @@ def pytest_configure(config: pytest.Config) -> None:
     config.addinivalue_line("markers", "browser: tests that launch a real Chromium via Playwright")
 
 
-# #41: the loader's key list, which the test site may fill with test keys (the real file is never changed). The built
-# loader has no comment lines, so the block is `ownFreeze({` and `});` with nothing between them.
-MANIFEST_KEYS_BLOCK = re.compile(r"const MANIFEST_KEYS = ownFreeze\(\{.*?\n  \}\);", re.DOTALL)
 
 
-def _loader_with_keys(keys: dict[str, str] | None) -> bytes:
-    """The real loader, read now; with `keys` (key id -> base64 DER public key) put into its MANIFEST_KEYS."""
-    text = LOADER_JS.read_text("utf-8")
-    if keys is None:
-        return text.encode("utf-8")
-    assert len(MANIFEST_KEYS_BLOCK.findall(text)) == 1, "the loader's MANIFEST_KEYS block changed: update MANIFEST_KEYS_BLOCK"
-    return MANIFEST_KEYS_BLOCK.sub(lambda _: f"const MANIFEST_KEYS = ownFreeze({json.dumps(keys)});", text).encode("utf-8")
+def _loader_bytes() -> bytes:
+    """The real loader, read now (a rebuild during the run is served at once)."""
+    return LOADER_JS.read_text("utf-8").encode("utf-8")
 
 
 def _page_html(loader_tags: int, body: str = "") -> str:
@@ -160,8 +152,6 @@ class _Site:
         self.body = body
         self.page_headers: dict[str, str] = {}   # sent with the page only (a Content-Security-Policy, say)
         self.cors = False             # answer preflights and send Access-Control-Allow-Origin (a site that wants calls from other origins)
-        self.manifest_keys: dict[str, str] | None = None   # #41: key id -> base64 public key, put into the served loader
-        self.signature = None         # #41: called with the served manifest's bytes, answers the .sig file (None: 404)
         self.hits: list[tuple[str, str]] = []
         self.posts: list[dict] = []   # every request that has a body: method, path, content_type, body
         self.stop = threading.Event()
@@ -223,15 +213,9 @@ class _Site:
                     self._send(200, "text/html; charset=utf-8", _page_html(site.loader_tags, site.body).encode(),
                                site.page_headers)
                 elif path == "/loader/webmcp-forge-loader.js":
-                    self._send(200, "text/javascript; charset=utf-8", _loader_with_keys(site.manifest_keys))
+                    self._send(200, "text/javascript; charset=utf-8", _loader_bytes())
                 elif path == f"/manifests/{SITE_ID}.json":
                     self._send(200, "application/json", json.dumps(site.manifest).encode())
-                elif path == f"/manifests/{SITE_ID}.json.sig" and site.signature is not None:
-                    document = site.signature(json.dumps(site.manifest).encode())
-                    if document is None:
-                        self._send(404, "text/plain", b"no signature")
-                    else:
-                        self._send(200, "application/json", document)
                 elif path == NEVER_ANSWERS:
                     site.stop.wait()
                 elif path == STALLED_BODY:
@@ -346,7 +330,7 @@ def other_site() -> Iterator[_Site]:
 
 @pytest.fixture
 def loader_page(loader_browser) -> Iterator[Callable[..., object]]:
-    """`loader_page(manifest, routes, *, options=None, loader_tags=1, validate=True, path="/", body="", native=True, page_headers=None, init_script=None, manifest_keys=None, signature=None) -> Page`.
+    """`loader_page(manifest, routes, *, options=None, loader_tags=1, validate=True, path="/", body="", native=True, page_headers=None, init_script=None) -> Page`.
 
     Opens the test site with the loader, waits until the loader has finished (it published
     `window.__webmcpForgeLoader` or logged an error) and returns the Playwright page.
@@ -357,20 +341,16 @@ def loader_page(loader_browser) -> Iterator[Callable[..., object]]:
     `.posts` show what it received. `page_headers` is a dict of response headers for the page. `native=False` opens the page in a browser without WebMCP: the stub still
     records console and fetch, but `document.modelContext` is gone. `init_script` is a script that runs in every
     frame before the page's own scripts and before the loader (a page script that came first, #128).
-    `manifest_keys` (key id -> base64 DER public key) puts test keys into the served loader's MANIFEST_KEYS, and
-    `signature` (called with the served manifest's bytes) answers `/manifests/<site>.json.sig` (#41).
     """
     sites: list[_Site] = []
     contexts = []
 
     def open_page(manifest: dict, routes: Routes | None = None, *, options: dict | None = None,
                   loader_tags: int = 1, validate: bool = True, path: str = "/", body: str = "",
-                  native: bool = True, page_headers: dict[str, str] | None = None, init_script: str | None = None,
-                  manifest_keys: dict[str, str] | None = None, signature=None):
+                  native: bool = True, page_headers: dict[str, str] | None = None, init_script: str | None = None):
         manifest = json.loads(json.dumps(manifest))  # the test's dict stays untouched
         site = _Site(manifest, routes or {}, loader_tags, urlsplit(path).path, body)
         site.page_headers = dict(page_headers or {})
-        site.manifest_keys, site.signature = manifest_keys, signature
         sites.append(site)
         if validate:
             assert validate_doc("manifest", manifest) == []

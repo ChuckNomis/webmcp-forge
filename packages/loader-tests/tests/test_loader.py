@@ -127,7 +127,7 @@ def test_registers_every_api_call_tool(loader_page):
 
 
 def test_a_manifest_with_no_tools_registers_nothing_and_logs_no_error(loader_page):
-    """What `webmcp-forge-publish off` publishes (the kill switch): the loader finishes normally and no tool exists."""
+    """A tools file turned off (`"tools": []`, the kill switch): the loader finishes normally and no tool exists."""
     page = loader_page(manifest())
 
     assert page.evaluate("Object.keys(window.__tools)") == []

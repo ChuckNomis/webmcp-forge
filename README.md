@@ -17,18 +17,21 @@ and click through it, and often gets it wrong. With WebMCP Forge the page offers
 your site ──▶ scanner / explorer ──▶ site-map.json ──▶ drafter (an AI) ──▶ draft tools ──▶ you review
                (no AI / an AI that                       then a strict        (scan-result.json)     │
                 uses the site)                           plain-code check                             ▼
-                                                                                   publish ──▶ manifest (the tools)
+                                                                                   export ──▶ a folder for your site
                                                                                                       │
-visitor's browser: the runtime script on your pages reads the manifest and registers the tools ◀─────┘
+visitor's browser: the runtime script on your pages reads tools.json and registers the tools ◀───────┘
                    the AI assistant calls a tool ──▶ the runtime runs it on the page (fetch, a form, clicks)
 ```
 
 Nothing is published by itself: every tool is a **draft** until you review it and approve it.
 
-**Planned (next phases):** one output folder for your site (the runtime `webmcp-forge.js`, `tools.json`, a list of
-the tools and their pages, and a deploy manual for developers and for WordPress, Wix and Shopify), more model
-providers (Gemini, Anthropic, any OpenAI-compatible URL), and a skill so that your own coding agent can do the AI
-part with your own subscription.
+**What you get:** `webmcp-forge-publish export` writes one folder for your site: the runtime (`webmcp-forge.js` and
+the full runtime it loads), `tools.json`, `tools.md` (each tool and its pages) and `DEPLOY.md` (the one tag to add,
+and the steps for a developer, WordPress, Wix and Shopify). You host every file yourself; nothing is loaded from
+another server.
+
+**Planned (next phases):** more model providers (Gemini, Anthropic, any OpenAI-compatible URL), and a skill so that
+your own coding agent can do the AI part with your own subscription.
 
 ## Try it
 
@@ -39,6 +42,9 @@ uv sync
 uv run playwright install chromium
 uv run pytest -m "not browser" -q          # the fast tests
 uv run webmcp-forge-scan http://localhost:3000 --site-id my-site   # scan a site on your machine
+uv run webmcp-forge-draft out/my-site/site-map.json --provider openai --model "$WEBMCP_FORGE_MODEL"   # draft the tools (uses a model)
+uv run webmcp-forge-publish review                                   # read the drafts: open out/review.html
+uv run webmcp-forge-publish export out/my-site/scan-result.json --approve   # the folder: out/my-site/export/
 ```
 
 A site other than localhost needs a permission file, written by the site's owner (`--permission`; see
@@ -57,7 +63,7 @@ Its guide: [`WEBMCP_FORGE.md`](WEBMCP_FORGE.md).
 | Explorer (`webmcp-forge-explore`, `webmcp-forge-replay`) | Uses the site in a Chrome of its own, with an AI, to find flows a crawler misses; replays draft tools to check them | [explorer](packages/explorer/README.md) |
 | Drafter (`webmcp-forge-draft`) | An AI reads the site map and drafts the tools; a plain-code validator checks every claim | [drafter](packages/drafter/README.md) |
 | Schema | The JSON contracts between the parts (site map, draft, manifest) and their checks | [schema](packages/schema/README.md) |
-| Publisher (`webmcp-forge-publish`) | The review page, publishing, and a local server for the manifest and the runtime | [publisher](packages/publish/README.md) |
+| Publisher (`webmcp-forge-publish`) | The review page, the export folder for your site (with its deploy manual), and a local server for a try-out | [publisher](packages/publish/README.md) |
 | Runtime (`loader/`) | The script on your pages: reads the manifest, registers the tools, runs them safely | [runtime tests and rules](packages/loader-tests/README.md) |
 | Drift and try (`webmcp-forge-drift`, `webmcp-forge-try`) | Checks that a manifest still fits the site; runs the tools of a plan and shows what they did | [drift](packages/drift/README.md) |
 | Run page (`webmcp-forge-run`) | One folder and one page for a whole run, and a local page that starts one | [runs](packages/run/README.md) |

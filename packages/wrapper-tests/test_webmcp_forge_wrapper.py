@@ -80,9 +80,8 @@ def script_commands() -> set[str]:
 def test_help_lists_every_short_name(layer):
     result = run(layer, "help")
     assert result.returncode == 0, result.stderr
-    for name in ("setup", "scan", "explore", "draft", "replay", "review", "publish", "owner-page",
-                 "sign-off", "serve", "upload", "rollback", "off", "signing-key", "build-loader", "upload-loader",
-                 "drift", "try", "run", "test", "help"):
+    for name in ("setup", "scan", "explore", "draft", "replay", "review", "publish", "export",
+                 "serve", "build-loader", "drift", "try", "run", "test", "help"):
         assert re.search(rf"^  {re.escape(name)}\s", result.stdout, re.M), f"{name} missing from help"
     assert "RUN FOLDER" in result.stdout
 
@@ -102,8 +101,8 @@ def test_scan_help_comes_from_the_tool(layer):
 def test_every_project_script_has_a_short_name(layer):
     """A new `[project.scripts]` command that the wrapper does not know fails here."""
     seen: set[str] = set()
-    for name in ("scan", "explore", "draft", "replay", "review", "publish", "owner-page", "sign-off",
-                 "serve", "upload", "rollback", "off", "signing-key", "build-loader", "upload-loader", "drift",
+    for name in ("scan", "explore", "draft", "replay", "review", "publish", "export",
+                 "serve", "build-loader", "drift",
                  "try", "run"):
         result = dry(layer, name)
         assert result.returncode == 0, (name, result.stdout, result.stderr)

@@ -373,7 +373,7 @@ One small JSON file per site. Example (`examples/golden-fork-local.drift.json`):
 |---|---|---|
 | `site_id` | yes | the manifest's site id (must equal the one on the command line) |
 | `site` | yes (or `--site`) | the live site: scheme and host, no path |
-| `manifest` | no | where to read the manifest, a path or an https address (for example the CDN's `manifests/<site_id>.json`) |
+| `manifest` | no | where to read the manifest, a path or an https address (for example the site's `https://your-site/webmcp-forge/tools.json`) |
 | `permission` | for any site but localhost | the site record: `{"site", "approved_by", "date"}`, plus optional `scope`, `contact`, `main_jobs`, `never_touch` (see "Permission") |
 | `pages` | no | route with a `{placeholder}` -> a real page |
 | `samples` | no | tool name -> the input object to call that tool with |
@@ -451,8 +451,6 @@ image) was written in PR #228 and taken out again on 2026-11-04, so it costs not
 bring it back, start from that PR: `webmcp-forge-drift nightly`, `store.py`, `nightly.py`, the `Dockerfile` and
 an internal note (not in this repo).
 
-**Signed manifests.** Once a public key is built into the loader (`MANIFEST_KEYS`, #41), a manifest given as a file has no `.sig` next to it, so the loader registers nothing for it (mode `unsigned`): runs with local manifests then need signed ones, which is not built yet. Today no key is built in, so this does not apply.
-
 ## Files
 
 | File | What |
@@ -483,12 +481,12 @@ an internal note (not in this repo).
 
 ## How the loader and manifest get onto the page
 
-The site may not have the loader tag at all (the golden demo site doesn't), and even one that does points at the CDN. So
+The site may not have the loader tag at all (the golden demo site doesn't), and even one that does may point at another copy of the manifest. So
 the check does what the loader tests do: a stand-in `document.modelContext` (Chromium has no WebMCP yet), and a `<script>`
 tag for the **real loader file** added to the page. The browser's requests for the loader and the manifest are answered
 from memory (Playwright `route`) at a made-up address (`https://webmcp-forge-drift.test/loader/webmcp-forge-loader.js`), so the page
 loads exactly the manifest and loader the check was given. A loader tag the site already has is stopped. The site's
-Content-Security-Policy is bypassed for this (it would block our script), so **a policy that blocks the CDN on the real
+Content-Security-Policy is bypassed for this (it would block our script), so **a policy that blocks the runtime on the real
 site is not seen here, and neither is a site that removed its loader tag**: the check adds its own tag, so it would still
 register every tool. It does write one thing down: if a page had no `<script data-site-id="<site_id>">` of its own, the report's
 `notes` say so ("2 of 9 pages have no ... loader tag of their own"). The golden demo site has none, so it always shows that

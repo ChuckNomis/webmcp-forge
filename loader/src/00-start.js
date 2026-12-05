@@ -6,8 +6,8 @@
 (() => {
   "use strict";
   const LOG = "[webmcp-forge]";
-  // The version of this file (#40). `webmcp-forge-publish upload-loader` puts it on the CDN as loader/webmcp-forge-loader.v<version>.js,
-  // a file that never changes, so raise it for every change that goes to the CDN (the upload refuses an old number).
+  // The version of this file (#40). `webmcp-forge-publish export` names the runtime webmcp-forge-loader.v<version>.js, so raise
+  // it for every change a site gets: a browser cache then never mixes two versions under one name.
   const LOADER_VERSION = "1.0.0";
 
   // #128: our own copies of what the person's yes and the requests depend on, taken before anything else, so a script
@@ -21,18 +21,11 @@
   const ownKeys = Object.keys;
   const ownFreeze = Object.freeze;
   const ownFromEntries = Object.fromEntries;
-  // #41: what checks a manifest's signature (WebCrypto exists on https pages and on localhost only)
-  const ownSubtle = window.crypto?.subtle;
-  const ownVerify = ownSubtle?.verify?.bind(ownSubtle);
-  const ownImportKey = ownSubtle?.importKey?.bind(ownSubtle);
-  const ownAtob = window.atob.bind(window);
   const ownDecoder = new TextDecoder();
   const ownDecode = ownDecoder.decode.bind(ownDecoder);
   const ownHasOwn = Object.hasOwn;
   const ownApply = Reflect.apply;
   const ownArrayBuffer = Response.prototype.arrayBuffer;
-  const ownText = Response.prototype.text;
-  const ownCharCodeAt = String.prototype.charCodeAt;
   // A script that ran before us can have replaced them already. The browser's own fetch and confirm print as
   // `function fetch() { [native code] }` (Firefox and Safari over several lines); a wrapper does not (a bound copy or a
   // Proxy prints without the name). Known limit: a script before us that also replaced Function.prototype.toString can
@@ -43,9 +36,6 @@
   };
   const REPLACED = ownFreeze([["fetch", window.fetch], ["confirm", window.confirm]].filter(([name, fn]) => !isBrowsers(fn, name)).map(([name]) => name));
   const confirmReplaced = REPLACED.includes("confirm");
-  const subtleUsable = Boolean(ownSubtle) && isBrowsers(ownSubtle.verify, "verify") && isBrowsers(ownSubtle.importKey, "importKey")
-    && isBrowsers(TextDecoder.prototype.decode, "decode") && isBrowsers(window.atob, "atob") && isBrowsers(Reflect.apply, "apply")
-    && isBrowsers(ownArrayBuffer, "arrayBuffer") && isBrowsers(ownText, "text") && isBrowsers(ownCharCodeAt, "charCodeAt");
 
   const script = document.currentScript || document.querySelector("script[data-site-id]");
   const siteId = script?.dataset.siteId;
@@ -105,6 +95,16 @@
     pauseMs: whole(LIMIT_OPTIONS.pauseMs, 0) ? LIMIT_OPTIONS.pauseMs : 30000,
   };
 
-  // https://<cdn>/loader/webmcp-forge-loader.js -> https://<cdn>/
-  const cdnBase = new URL("..", script.src);
+  // The tools file. `data-tools` (the layout `webmcp-forge-publish export` writes) is read against this script's own
+  // address, so "tools.json" is the file next to it. With no `data-tools`: `manifests/<site_id>.json` one folder up
+  // (the layout of `webmcp-forge-publish serve`). Read now, before a page script can change the tag.
+  const toolsAttr = script.dataset.tools;
+  let toolsUrl;
+  try {
+    toolsUrl = toolsAttr === undefined
+      ? new URL(`manifests/${encodeURIComponent(siteId)}.json`, new URL("..", script.src))
+      : new URL(toolsAttr, script.src);
+  } catch {
+    toolsUrl = undefined;
+  }
 

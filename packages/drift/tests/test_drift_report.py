@@ -43,7 +43,7 @@ def test_a_run_that_verified_nothing_is_an_error_and_not_a_quiet_ok():
 
 
 def test_a_manifest_with_no_tools_at_all_is_fine():
-    """What `webmcp-forge-publish off` leaves: nothing to check, nothing wrong."""
+    """What a tools file turned off (`"tools": []`) leaves: nothing to check, nothing wrong."""
     assert a_report().result == "ok"
 
 

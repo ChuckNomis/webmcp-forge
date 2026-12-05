@@ -75,16 +75,15 @@ def pattern_errors(manifest: dict[str, Any]) -> list[str]:
 
 
 def check_manifest(manifest: Any, *, expected_site_id: str | None = None, allow_no_tools: bool = False) -> list[str]:
-    """The checks that need the manifest alone: what `upload` runs again on a file in the manifest folder.
+    """The checks that need the manifest alone, for a manifest file that is not in a draft any more.
 
     The schema, a safe site id (the one asked for, when `expected_site_id` is given), at least one tool, and
     approval for every tool whose request is not a read (`approval_errors`). The checks that need the draft
     (no `validation_errors`) or the site-map (the agent's validator) were done by `publish` and cannot be
     repeated from the manifest alone.
 
-    `allow_no_tools=True` drops only the "at least one tool" check. `off` (the kill switch) and `rollback`
-    (which may go back to an "off" version) pass it; `publish` and `upload` never do, so a draft or a file
-    with no tools by mistake is still refused. The schema itself allows an empty list.
+    `allow_no_tools=True` drops only the "at least one tool" check, for a manifest that was turned off on purpose
+    (`"tools": []`). The schema itself allows an empty list.
     """
     if not isinstance(manifest, dict):
         return ["the file is not a JSON object"]

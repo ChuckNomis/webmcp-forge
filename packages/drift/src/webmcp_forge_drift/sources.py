@@ -1,6 +1,6 @@
-"""Where the manifest and the loader come from: a file on disk, or an https address (the CDN).
+"""Where the manifest and the loader come from: a file on disk, or an https address (the site's own copy).
 
-The check tests the manifest that is LIVE, so in the cloud job both come from the CDN. On a laptop a path is
+To test the manifest that is LIVE, give the site's address of `tools.json`. On a laptop a path is
 easier (`manifests/<site_id>.json`, `loader/webmcp-forge-loader.js`).
 """
 from __future__ import annotations

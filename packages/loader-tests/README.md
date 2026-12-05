@@ -30,9 +30,9 @@ A one-page map of this long README.
   `uv run webmcp-forge-publish build-loader`: [Change the loader: the source and the build](#change-the-loader-the-source-and-the-build-719).
 - **The loader** is [`webmcp-forge-loader.js`](../../loader/webmcp-forge-loader.js), and a small first file,
   [`webmcp-forge.js`](../../loader/webmcp-forge.js), loads it only in a browser with WebMCP (#570, "The small first file"). The full loader's version is the line
-  `const LOADER_VERSION = "X.Y.Z";` at the top: raise it in every change that goes to the CDN, because
-  `webmcp-forge-publish upload-loader` puts each version there as a file that never changes and refuses an old number
-  with other content (#40, `packages/publish/README.md`). What it does is
+  `const LOADER_VERSION = "X.Y.Z";` at the top: raise it in every change that a site gets, because
+  `webmcp-forge-publish export` names the runtime file by it (`webmcp-forge-loader.v<version>.js`), so a browser
+  cache never mixes two versions (`packages/publish/README.md`). What it does is
   written here behaviour by behaviour, each with its test file, from
   [What is tested](#what-is-tested-teststest_loaderpy) to
   [Loader size budget](#loader-size-budget-teststest_loader_sizepy-396).
@@ -44,7 +44,7 @@ A one-page map of this long README.
 
 A short story first. You want the loader to ask "Allow?" for one more word. You open `loader/src/03-risk.js`,
 add the word, and run the build. The build writes `loader/webmcp-forge-loader.js`, the file that every other part uses
-and that goes to the CDN. The comments that explain each rule stay in the source; the built file has none of the
+and that `export` puts in a site's folder. The comments that explain each rule stay in the source; the built file has none of the
 lines that are only a comment, so a visitor downloads about 39 KB gzipped, not 68 KB.
 
 ```bash
@@ -60,7 +60,7 @@ uv run webmcp-forge-publish build-loader --check      # write nothing; exit 1 if
 
   | Part | What it holds |
   |---|---|
-  | `00-start.js` | The scope opens; the own copies (#128, and for the signature check #41), the script tag, one copy only, the page's options, the call limits |
+  | `00-start.js` | The scope opens; the own copies (#128), the script tag and where the tools file is (`data-tools`), one copy only, the page's options, the call limits |
   | `01-webmcp.js` | Finding the page's WebMCP; mode `unsupported` |
   | `02-fill.js` | `{{placeholders}}`, the request and `navigate_to` addresses, the "Allow?" box |
   | `03-risk.js` | What the loader itself finds risky (#123): DELETE, risk and money words, steps only the person may do (#418); the cancel signal and reading an answer up to a cap |
@@ -77,7 +77,7 @@ uv run webmcp-forge-publish build-loader --check      # write nothing; exit 1 if
   | `14-tool.js` | `toWebMcpTool`: the `outputSchema` (#678) and `execute()` |
   | `15-routes.js` | Which tools belong on this page, and a form tool that opens its own page (#467) |
   | `16-frames-preview.js` | Frames of another site, unless listed in `allow_in_frames_from` (#126), and preview mode (#319) |
-  | `17-main.js` | The manifest and its signature (`MANIFEST_KEYS`, #41), registration, route changes, `window.__webmcpForgeLoader`; the scope closes |
+  | `17-main.js` | The manifest (fetched from `data-tools`, or `manifests/<site_id>.json` one folder up), registration, route changes, `window.__webmcpForgeLoader`; the scope closes |
 
   A new part takes a number that puts it in the right place. The order matters: a `const` must come before the code
   that runs it at start (a function can be anywhere).
@@ -93,7 +93,7 @@ uv run webmcp-forge-publish build-loader --check      # write nothing; exit 1 if
 - **Both files are in git.** Commit the source and the built file together.
 - **What catches a stale build:** a fast test (`publish/tests/test_loader_build.py`) fails when the built file is
   not the build of the source; the browser tests here stop at the start with the same message; and
-  `webmcp-forge-publish upload-loader` refuses to upload such a file.
+  `webmcp-forge-publish export` refuses to export such a file.
 - **Line numbers:** an error in the browser console names a line of the built file. Find the same code in the
   source by its text (the built file is not minified).
 - **Tests that cut code out of the loader** (`test_risk_words.py`, `test_fixed_page_parity.py`,
@@ -104,21 +104,21 @@ uv run webmcp-forge-publish build-loader --check      # write nothing; exit 1 if
 A short story first. A visitor opens the Golden Fork site in Chrome and asks the browser's AI: "Book a table for 2
 at 8 pm." The AI does not guess which buttons to click. It asks the page for its tools, and the loader put them there.
 
-**Where the loader sits.** The site owner adds one script tag. The loader file and the manifest come from our CDN. With the small first file (#570), the tag names `webmcp-forge.js`: it does the WebMCP check of the second graph first, and only in a browser with WebMCP adds the full loader (see "The small first file").
+**Where the loader sits.** The site owner adds one script tag. The loader file and the manifest (`tools.json`) are files on the owner's own site, from `webmcp-forge-publish export`. With the small first file (#570), the tag names `webmcp-forge.js`: it does the WebMCP check of the second graph first, and only in a browser with WebMCP adds the full loader (see "The small first file").
 
 ```mermaid
 flowchart LR
   subgraph ours["Our side, before the visit"]
-    S[scan or explore] --> D[draft] --> R[review and owner OK] --> P[publish and upload]
+    S[scan or explore] --> D[draft] --> R[review] --> P[export]
   end
-  P --> CDN[("CDN: manifest + loader file")]
+  P --> SITE[("the owner's site: tools.json + loader file")]
   subgraph browser["The visitor's browser"]
     PG[site page with script tag] --> L[loader]
     L --> MC[document.modelContext]
     MC --> AI[browser AI agent]
     AI --> U((End user))
   end
-  CDN --> L
+  SITE --> L
 ```
 
 **When a page opens.** At each stop the loader registers no tools, and the site works as usual. A stop with a mode
@@ -131,7 +131,7 @@ flowchart TD
   B -- no --> X1[stop: warning in console]
   B -- yes --> C{browser has WebMCP? waits up to 1 s after load}
   C -- no --> X2[stop: mode unsupported]
-  C -- yes --> D[fetch the manifest from the CDN; with a key built in, its signature too: no good one = stop, mode unsigned]
+  C -- yes --> D[fetch the manifest named by data-tools]
   D --> E{manifest read, and version, site_id and origin OK?}
   E -- no --> X3[stop: error in console]
   E -- yes --> F{in a frame of another site?}
@@ -194,9 +194,7 @@ instead of `/`; a query or fragment is allowed, e.g. `"/product/12?tab=reviews"`
 (extra markup for the page: a form, a bridge script), and `init_script="..."` (a script that runs in every frame
 before the page's own scripts and before the loader: a page script that came first, #128). The stub's fetch
 recorder says it is the browser's own fetch (`Function.prototype.toString`), so the loader's check (#128) does
-not warn in every test; any other wrapper a test adds is seen. `manifest_keys={kid: base64 public key}` puts test
-keys into the loader's `MANIFEST_KEYS` as the site serves it, and `signature=callable` answers
-`/manifests/<site>.json.sig` (called with the served manifest's bytes; `None` answers 404) (#41). The site behind the page is `page.site`: its `.hits`
+not warn in every test; any other wrapper a test adds is seen. The site behind the page is `page.site`: its `.hits`
 are every `(method, path)` it received, and its `.posts` every POST, PUT, PATCH or DELETE with its content
 type and body text, so a test can see what a native form really sent.
 
@@ -221,8 +219,9 @@ A second fixture, `other_site`, starts the same kind of site on another port, so
 (`other_site.url`). It records every request it receives, preflights included, in
 `other_site.hits`: a test can put it on `endpoint_allowlist` and check that nothing reached it.
 
-The layout matters: the loader finds its manifest next to itself (`<base>/loader/...` ->
-`<base>/manifests/<site_id>.json`), exactly as on CloudFront.
+The layout matters: with no `data-tools` on its tag, the loader finds its manifest one folder up from itself
+(`<base>/loader/...` -> `<base>/manifests/<site_id>.json`), the layout of `webmcp-forge-publish serve`. With
+`data-tools` (the tag `export` writes), it reads that address against its own `src`.
 
 Before any page script runs, an init script installs a **stub `document.modelContext`**. The
 loader sees it and runs in `native` mode. `loader_page(..., native=False)` removes it, for a browser with no WebMCP. The stub and a few
@@ -313,7 +312,7 @@ MCP servers and Shopify's WebMCP tools answer (#420). Both are made from one cop
 | Test | What it pins |
 |---|---|
 | `test_registers_every_api_call_tool` | Every `api_call` tool is registered; `window.__webmcpForgeLoader` keeps its shape; `unregisterAll()` aborts every tool |
-| `test_a_manifest_with_no_tools_registers_nothing_and_logs_no_error` | A manifest with `tools: []` (what `webmcp-forge-publish off` publishes as the kill switch): no tool is registered, `window.__webmcpForgeLoader.tools` is empty, the loader reports its mode and logs no error |
+| `test_a_manifest_with_no_tools_registers_nothing_and_logs_no_error` | A manifest with `tools: []` (how a site owner turns the tools off): no tool is registered, `window.__webmcpForgeLoader.tools` is empty, the loader reports its mode and logs no error |
 | `test_get_tool_calls_the_right_url` | `get_room {roomid: 3}` fetches `GET /api/room/3` and returns `{ok, status, source: "site", untrusted: true, data}` plus `_meta` |
 | `test_answer_carries_structured_content_beside_the_text` | The answer has one text block and a `structuredContent` that equals the parsed text (#420) |
 | `test_output_schema_describes_the_answer_and_the_tools_own_data` | Every tool has an `outputSchema` (#678); the manifest's `output_schema` checks `data` of a successful answer only (a wrong type fails), and a refusal, an error answer, a cut answer, the person's "no" still fit; an `ok` that is not true or false fails; a tool without `output_schema` takes any data |
@@ -724,12 +723,12 @@ A short story. A bank puts `Content-Security-Policy: default-src 'none'; script-
 |---|---|
 | Under the policy, assigning a plain string as HTML (`innerHTML = 'x'`) throws a `TypeError` | The policy (Trusted Types) is really applied, so the other results mean something: they would also pass on a page with no policy |
 | An `api_call`, a `dom_simulation` and a `declarative_form` tool each work under the strict policy, with no message from the browser about the policy and no loader error | The loader writes no HTML, builds no code from text and adds no script or style, so it needs none of what a strict policy forbids |
-| The loader and its manifest from a CDN work when the policy allows the CDN in `script-src` and `connect-src` | The real setup: a customer's page, the loader on our CDN |
+| The loader and its manifest from a CDN work when the policy allows the CDN in `script-src` and `connect-src` | The setup of a site that hosts the folder on another host (the Wix steps of `DEPLOY.md`) |
 | A policy that allows the CDN's script but not its `connect-src`: no tools, one `[webmcp-forge]` error, no crash, the browser's message names `connect-src` | A missing permission ends in one clear-enough stop, not a pile of errors |
 | An API origin that the policy allows is called | The `endpoint_allowlist` origin works when the site also allows it in `connect-src` |
 | An API origin that the policy blocks: the tool is registered, the call answers with an error, the other server sees no request | A blocked request leaks nothing |
 
-What the site owner has to allow: `script-src` the loader's origin (the page itself, or the CDN), `connect-src` that origin and every API origin a tool calls, `form-action` where a form tool's form posts to, or a submit button a DOM tool clicks. A redirect from an allowed origin to another one is checked again. A policy with the CDN missing from `script-src` stops the loader before it starts; there is nothing of ours to test then.
+What the site owner has to allow: `script-src` the loader's origin (the page itself, or the host of the folder), `connect-src` that origin and every API origin a tool calls, `form-action` where a form tool's form posts to, or a submit button a DOM tool clicks. A redirect from an allowed origin to another one is checked again. A policy with the CDN missing from `script-src` stops the loader before it starts; there is nothing of ours to test then.
 
 Known limits, found while writing these tests (none fixed in #66):
 
@@ -1562,41 +1561,11 @@ A "replaced" answer of a DOM tool asked during its run says how many steps alrea
 wrapper look like the browser's (the test stub does exactly that for its fetch recorder, see "How the harness
 works"); other built-ins (`Array`, `Response.prototype.text`, ...) are used as the page has them; when a browser
 answers a taken name only later (a rejected promise), the info line "N tools registered" was already printed (the
-error that follows says none are). Signing the manifest (part 1.6 of the plan) is #41.
+error that follows says none are).
 
 A test never replaces `window.confirm` to answer the box: the loader keeps its own, so the replacement is not
 used (or, before the loader ran, turns the approval tools off). Answer with Playwright: `dialog.accept()` for a
 yes, `dismiss(dialog)` for a person's no, `HIDE_TAB` (from `test_loader.py`) for a box Chrome does not show.
-
-## Signed manifests (`tests/test_loader_signing.py`, #41)
-
-Short story: someone who can write to the CDN bucket changes a manifest. Its signature (`manifests/<site>.json.sig`,
-made by `webmcp-forge-publish upload --sign-key` with the KMS key) no longer matches, and the loader registers nothing.
-
-The loader holds the public keys in `MANIFEST_KEYS` in `loader/src/17-main.js` (key id -> base64 DER public key;
-`webmcp-forge-publish signing-key` prints the line; run `webmcp-forge-publish build-loader` after you add it). It is empty today,
-so nothing is checked and no `.sig` is asked for. With a key in it, the loader fetches the manifest's exact bytes and
-its `.sig`, and checks the signature with WebCrypto (ECDSA P-256, SHA-256) before it reads the manifest. A missing
-`.sig`, a file it cannot read, an unknown key id or a signature that does not match: mode `unsigned` (in
-`window.__webmcpForgeLoader` and `<html data-webmcp-forge-mode>`), no tools, one console error that says why. WebCrypto exists
-only on https pages (and localhost), and the loader keeps its own `verify`, `importKey`, `atob`, `TextDecoder`,
-`Response.arrayBuffer` and `text`, `charCodeAt` and `Reflect.apply` (#128, in `00-start.js`); without them, or with
-ones another script replaced before the loader ran, it cannot check, so it registers nothing.
-
-| Test | What it shows |
-|---|---|
-| `test_a_manifest_with_a_good_signature_registers_its_tools` | A good signature: the tools register and run |
-| `test_a_changed_byte_registers_nothing` | Mode `unsigned`, nothing registered, "does not match" |
-| `test_a_manifest_without_a_signature_registers_nothing` | A `.sig` that answers 404 |
-| `test_a_signature_from_a_key_the_loader_does_not_know_registers_nothing`, `test_another_key_that_claims_a_known_key_id_does_not_match` | Another key, also one that names a known key id |
-| `test_a_signature_file_the_loader_cannot_read_registers_nothing` | Not JSON, another `alg`, not an object |
-| `test_a_key_can_be_one_of_several` | Rotation: two keys built in, the second signs |
-| `test_with_no_key_built_in_no_signature_is_asked_for` | Today: no key, no `.sig` request, the tools register |
-
-The signatures are made the way the publisher makes them (`webmcp_forge_publish.sign.der_to_raw` and `signature_document`),
-with a key made in the test (`cryptography`, a dev dependency of the workspace). The test site puts the test keys into
-the built loader it serves (`manifest_keys=`) and answers the `.sig` (`signature=`); see "How the harness works". The
-real file is never changed.
 
 ## Loader size budget (`tests/test_loader_size.py`, #396)
 
@@ -1619,23 +1588,19 @@ Why the budget changed:
   comment-only lines ("Change the loader: the source and the build"): 39,088 bytes gzipped, where the same code with
   its comments was 67,789. The budget keeps about 10% of room, so it still says when the loader grows.
 
-It counts the gzipped size because CloudFront compresses the loader, so that is about what a visitor downloads. It is an
-estimate: CloudFront uses its own gzip or brotli settings (brotli is smaller), so the real bytes are close to it, not
-exactly it. `test_the_cdn_compresses_the_loader` checks the two settings compression needs on the default behaviour in
-an internal note (not in this repo) (the one that serves `loader/webmcp-forge-loader.js`): `compress = true`, and the
-`caching_optimized` cache policy (it keeps gzip and brotli in its cache key; `caching_disabled`, which the manifests
-use, cannot compress). It reads the real attributes of that block, not comments (`#`, `//`, `/* */`) or nested blocks. CloudFront also
-compresses only a file with a type on its list: the loader is uploaded as `text/javascript` (`webmcp-forge-publish upload-loader`, #40), which is on it.
+It counts the gzipped size because most web servers and hosts compress JavaScript, so that is about what a visitor
+downloads. It is an estimate: a host may use brotli (smaller) or no compression at all. `DEPLOY.md` does not ask the
+owner to turn compression on; most hosts do it for `.js` files already.
 
-The loader is kept with LF line ends on a checkout (`.gitattributes`), so the file that `webmcp-forge-publish upload-loader`
-uploads is the one the budget measures (the command refuses a copy with CRLF line ends). A checkout made before that rule (2026-11-22) still has the old line ends on disk: run once
+The loader is kept with LF line ends on a checkout (`.gitattributes`), so the file that `webmcp-forge-publish export`
+copies is the one the budget measures (the command refuses a copy with CRLF line ends). A checkout made before that rule (2026-11-22) still has the old line ends on disk: run once
 `rm loader/webmcp-forge-loader.js && git checkout -- loader/webmcp-forge-loader.js`
 (only the line ends change), and `git ls-files --eol loader/webmcp-forge-loader.js` then shows `w/lf`.
 
 To grow past the budget, raise `GZIP_BUDGET` in `tests/test_loader_size.py` on purpose, in the same commit, and add a
 line here saying why. The comments are not counted: the build removes them (#719). A minify step is not built, on
 purpose: a site owner's security team must be able to read the file that runs on their pages. Most visitors now download only the small first file (#570, "The small first file"
-below), which has its own budget: `STUB_GZIP_BUDGET`, 2,000 bytes gzipped, measured as `upload-loader` writes it (with
+below), which has its own budget: `STUB_GZIP_BUDGET`, 2,000 bytes gzipped, measured as `export` writes it (with
 the full loader's name and hash in it; 1,711 bytes on 2026-11-29).
 
 ## The small first file (`tests/test_loader_stub.py`, #570)
@@ -1665,9 +1630,9 @@ What it does, in order:
    loader's `integrity` hash. A load that fails (the network, the CSP, a file that is not the one its hash names) writes
    `the full loader could not be loaded` as an error.
 
-In the repo the small file names `webmcp-forge-loader.js` with no hash (for a local try-out). `webmcp-forge-publish upload-loader`
-writes the full loader's versioned file name and its hash into the copy that it uploads (#40,
-`packages/publish/README.md`), so a page that pins the small file with its hash runs only that exact chain.
+In the repo the small file names `webmcp-forge-loader.js` with no hash (for a local try-out). `webmcp-forge-publish export`
+writes the full loader's versioned file name and its hash into the copy that it exports
+(`packages/publish/README.md`), so a page that pins the small file with its hash runs only that exact chain.
 
 **A site that requires Trusted Types** (`require-trusted-types-for 'script'`) does not let a script give a plain address
 to a new `<script>` tag. The small file cannot load the full loader there. It writes one error line that says to use the
@@ -1684,7 +1649,7 @@ small file's tag before the small file itself runs can still point it elsewhere,
 | `test_without_webmcp_the_full_loader_is_never_downloaded` | No request for the full loader, mode `unsupported`, the info line |
 | `test_with_webmcp_it_adds_the_full_loader_and_the_tools_work` | One request for the full loader, mode `native`, a tool call works |
 | `test_a_webmcp_that_comes_late_still_gets_the_full_loader` | WebMCP that comes 300 ms after the page's load event: the full loader comes too |
-| `test_the_hash_written_in_by_upload_loader_is_checked` | With the right hash the full loader runs (its tag has the hash); with a wrong one it does not run, and the error line says so |
+| `test_the_hash_written_in_by_upload_loader_is_checked` (the hash `export` writes in) | With the right hash the full loader runs (its tag has the hash); with a wrong one it does not run, and the error line says so |
 | `test_a_policy_with_a_nonce_lets_the_full_loader_in` | `script-src 'nonce-...'`, with and without `'strict-dynamic'`: the full loader runs (without the copied nonce, the first case fails) |
 | `test_a_site_that_requires_trusted_types_gets_a_clear_line_and_no_full_loader` | No request for the full loader, and the error line names the full loader's tag |
 | `test_the_preview_flag_is_kept_when_the_router_tidies_the_address` | The page takes `?webmcp-forge=preview` out of the address right after the small file ran: a preview manifest still gives the tab its tools, also with storage blocked (without `data-webmcp-forge-preview`, the blocked case fails) |
@@ -1694,9 +1659,10 @@ small file's tag before the small file itself runs can still point it elsewhere,
 | `test_a_full_loader_tag_after_the_small_file_wins_while_the_small_file_waits` | The small file's tag first, the full loader's after it, with late WebMCP and with none: after its wait the small file sees the running full loader and does nothing (without that step, both fail) |
 | `test_a_page_script_that_changes_the_tag_after_it_ran_cannot_move_the_full_loader` | A script changes the small file's `src` to another server while WebMCP is late: the full loader still comes from the small file's own folder |
 
-The whole chain as it goes to the CDN, across origins, is tested in `packages/publish/tests/test_browser_publish.py`:
-the real files go through `upload-loader` into a fake bucket, a page has the printed tag of the small file, and the
-tools work with both hashes checked.
+The small file also passes its tag's `data-tools` on to the full loader as an absolute address, read against its own
+`src` (`tests/test_data_tools.py`). The whole chain as a site gets it is tested in
+`packages/publish/tests/test_browser_publish.py`: `export` writes the folder, a page has the tag from `DEPLOY.md`, and
+the tools work with the hash checked.
 
 ## How to add a case
 
@@ -1759,8 +1725,8 @@ page markup to `_page_html` in `conftest.py` and test it here.
 | `tests/test_loader_approval.py` | "Allow?" said no, or could not be shown (#33): a hidden tab, a no in under 50 ms, each tool type, the question during a run, a quick yes, not a failure of the tool |
 | `tests/test_loader_approval_text.py` | The Allow? box in plain words (#105): the sentence, the terms, the technical line below, values cut short and on one line, hidden characters, a value not sent, an object value, terms only, no block, a form tool |
 | `tests/test_loader_page_scripts.py` | Other scripts on the page (#128): a confirm, fetch or JSON replaced after the loader started, a confirm or fetch replaced before it, bound and Proxy copies, `Object.prototype` keys, a changed input schema, tool names taken first, the loaded flag |
-| `tests/test_loader_signing.py` | Signed manifests (#41): a good signature, a changed byte, no `.sig`, an unknown key, a file it cannot read, two keys, no key built in |
-| `tests/test_loader_size.py` | Fast test: the loader's gzipped size stays within its budget, the small first file within its own (#570), and the CDN compresses it (#396) |
+| `tests/test_loader_size.py` | Fast test: the loader's gzipped size stays within its budget, the small first file within its own (#570), (#396) |
+| `tests/test_data_tools.py` | The tag's `data-tools`: the runtime reads the file it names (against its own `src`), the old path without it, nothing for a value that is not an address, and the small first file passes it on |
 | `tests/test_loader_stub.py` | The small first file `loader/webmcp-forge.js` (#570): the full loader only in a browser with WebMCP, its hash, a nonce, Trusted Types, the preview flag, two tags |
 | `tests/test_fixed_page_parity.py` | Fast test (needs `node`): the Python copy of the loader's `fixedPage` (#467) gives the loader's own answers on tricky routes (query, fragment, `..`, non-ASCII, another origin) |
 | `tests/test_loader_auth.py` | The login pass: where it comes from, how it is shown, renewal, extra headers, scrubbing, where it may go, bad `auth` blocks |

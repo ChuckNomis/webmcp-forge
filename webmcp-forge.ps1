@@ -17,15 +17,9 @@ $tools = [ordered]@{
     'replay'     = @('webmcp-forge-replay')
     'review'     = @('webmcp-forge-publish', 'review')
     'publish'    = @('webmcp-forge-publish', 'publish')
-    'owner-page' = @('webmcp-forge-publish', 'owner-page')
-    'sign-off'   = @('webmcp-forge-publish', 'sign-off')
+    'export'     = @('webmcp-forge-publish', 'export')
     'serve'      = @('webmcp-forge-publish', 'serve')
-    'upload'     = @('webmcp-forge-publish', 'upload')
-    'rollback'   = @('webmcp-forge-publish', 'rollback')
-    'off'        = @('webmcp-forge-publish', 'off')
-    'signing-key' = @('webmcp-forge-publish', 'signing-key')
     'build-loader' = @('webmcp-forge-publish', 'build-loader')
-    'upload-loader' = @('webmcp-forge-publish', 'upload-loader')
     'drift'      = @('webmcp-forge-drift')
     'try'        = @('webmcp-forge-try')
     'run'        = @('webmcp-forge-run')
@@ -46,15 +40,9 @@ Names:
   replay      webmcp-forge-replay: replay the safe tools of a draft once
   review      webmcp-forge-publish review: build the review page
   publish     webmcp-forge-publish publish: check a draft, with --approve write its manifest
-  owner-page  webmcp-forge-publish owner-page: build the page for the site owner
-  sign-off    webmcp-forge-publish sign-off: write the owner's sign-off
+  export      webmcp-forge-publish export: check a draft, with --approve write the folder for your site
   serve       webmcp-forge-publish serve: serve the manifests and the loader
-  upload      webmcp-forge-publish upload: put a published manifest on the CDN
-  rollback    webmcp-forge-publish rollback: put an earlier live manifest back
-  off         webmcp-forge-publish off: the kill switch for a live manifest
-  signing-key webmcp-forge-publish signing-key: print the line that builds the KMS signing key into the loader (#41)
   build-loader webmcp-forge-publish build-loader: build loader/webmcp-forge-loader.js from loader/src/
-  upload-loader webmcp-forge-publish upload-loader: put the loader on the CDN (versioned, with its hash)
   drift       webmcp-forge-drift: check a live manifest against its site
   try         webmcp-forge-try: run the tools of a plan and show what they did
   run         webmcp-forge-run: the RUN FOLDER and its page (collect, page, new); run ui starts a whole run from a web page (uses a model, costs money).

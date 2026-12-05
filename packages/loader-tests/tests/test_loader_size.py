@@ -2,7 +2,7 @@
 
 Short story. On 2026-11-22 the loader grew from 148 KB to 181 KB in one day (about 45 KB to 56 KB gzipped), and nothing
 said so. Now this fast test fails when the gzipped file passes the budget below. Gzip at its default level (6) is an
-estimate of what a visitor downloads: CloudFront compresses the loader (checked below) with its own gzip or brotli
+estimate of what a visitor downloads: most hosts compress JavaScript with their own gzip or brotli
 settings, so the real bytes are close to this, not exactly it. A change that needs more raises the budget here on
 purpose, in the same commit, and says why in loader-tests/README.md ("Loader size budget"). Not a browser test.
 """
@@ -47,7 +47,7 @@ def test_the_loader_stays_within_its_gzipped_budget():
 
 
 def test_the_small_first_file_stays_small():
-    """Measured as it goes up: `webmcp-forge-publish upload-loader` writes the full loader's versioned name and its hash in."""
+    """Measured as a site gets it: `webmcp-forge-publish export` writes the full loader's versioned name and its hash in."""
     digest = base64.b64encode(hashlib.sha384(LOADER.read_bytes()).digest()).decode()
     text = STUB.read_bytes().replace(b"\r\n", b"\n")
     text = text.replace(b'"webmcp-forge-loader.js";', b'"webmcp-forge-loader.v10.10.10.js";').replace(

@@ -3,7 +3,6 @@
 The page is a file (no server), so this is how a reviewer uses it. A wrong CSP hash would block the
 script and show as a console error, and the filters would do nothing.
 """
-import json
 
 import pytest
 from webmcp_forge_schema import EXAMPLES_DIR
