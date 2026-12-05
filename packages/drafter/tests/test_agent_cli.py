@@ -259,3 +259,122 @@ def test_code_writes_fallback_selectors_into_the_saved_draft(tmp_path, site_map)
     doc = json.loads((tmp_path / "o/restful-booker-local/scan-result.json").read_text("utf-8"))
     dom = next(t for t in doc["manifest"]["tools"] if t["name"] == "check_availability_ui")["action"]
     assert dom["fallback_selectors"] == {"#checkin": ['[name="checkin"]']}
+
+
+# --- the providers (phase 3): anthropic, openai-compatible; gemini not yet ------------------------------------------------
+
+def test_each_provider_makes_its_own_client_with_its_own_key(monkeypatch):
+    from langchain_anthropic import ChatAnthropic
+    from langchain_openai import ChatOpenAI
+
+    monkeypatch.setenv("ANTHROPIC_API_KEY", "a-key")
+    a = make_llm("claude-x", None, max_tokens=900, temperature=0.0, provider="anthropic")
+    assert isinstance(a, ChatAnthropic) and a.max_tokens == 900 and a.anthropic_api_key.get_secret_value() == "a-key"
+    monkeypatch.setenv("OPENAI_API_KEY", "openai-secret")
+    monkeypatch.delenv("WEBMCP_FORGE_API_KEY", raising=False)
+    c = make_llm("llama3", None, max_tokens=900, temperature=None, provider="openai-compatible",
+                 base_url="http://localhost:11434/v1")
+    assert isinstance(c, ChatOpenAI) and c.openai_api_base == "http://localhost:11434/v1"
+    assert c.openai_api_key.get_secret_value() != "openai-secret"     # an OpenAI key never goes to another server
+
+
+def test_anthropic_without_its_key_is_refused(monkeypatch):
+    monkeypatch.delenv("ANTHROPIC_API_KEY", raising=False)
+    with pytest.raises(ValueError, match="ANTHROPIC_API_KEY is not set"):
+        make_llm("m", None, max_tokens=10, temperature=0.0, provider="anthropic")
+
+
+def test_gemini_is_not_offered_yet(site_map_file, tmp_path, capsys):
+    """Its LangChain client turns the free-form fields of the answer into strings (see the README), so not yet."""
+    assert main([str(site_map_file), "--provider", "gemini", "--model", "m", "--out", str(tmp_path)]) == 2
+
+
+@pytest.mark.parametrize("provider, env", [("openai", "OPENAI_API_KEY"), ("anthropic", "ANTHROPIC_API_KEY"),
+                                           ("openai-compatible", "WEBMCP_FORGE_API_KEY")])
+def test_a_client_error_never_shows_the_key(monkeypatch, provider, env):
+    """A bad setting makes the client refuse at once (no request): its error must not hold the key."""
+    monkeypatch.setenv(env, "very-secret-key-123")
+    with pytest.raises(Exception) as info:
+        make_llm("m", None, max_tokens=10, temperature="hot", provider=provider, base_url="http://localhost:1/v1")
+    assert "very-secret-key-123" not in str(info.value)
+
+
+def test_the_base_url_rules(monkeypatch):
+    from webmcp_forge_drafter.cli import base_url_from
+    monkeypatch.delenv("WEBMCP_FORGE_BASE_URL", raising=False)
+    assert base_url_from("http://localhost:11434/v1", "openai-compatible") == "http://localhost:11434/v1"
+    with pytest.raises(ValueError, match="needs --base-url"):
+        base_url_from(None, "openai-compatible")
+    with pytest.raises(ValueError, match="only for --provider openai-compatible"):
+        base_url_from("http://x", "openai")
+    for bad in ("file:///etc", "http://localhost:nope/v1", "http://localhost:99999/v1"):
+        with pytest.raises(ValueError, match="http or https address with a valid port"):
+            base_url_from(bad, "openai-compatible")
+    with pytest.raises(ValueError, match="user name or password"):
+        base_url_from("https://me:secret@openrouter.ai/api/v1", "openai-compatible")
+    monkeypatch.setenv("WEBMCP_FORGE_BASE_URL", "https://openrouter.ai/api/v1")
+    assert base_url_from(None, "openai-compatible") == "https://openrouter.ai/api/v1"
+    assert base_url_from(None, "anthropic") is None     # the variable is read only by openai-compatible
+
+
+def test_openai_compatible_passes_its_address_to_the_factory(site_map_file, tmp_path, monkeypatch, capsys):
+    seen = {}
+    code = main([str(site_map_file), "--provider", "openai-compatible", "--model", "llama3", "--out", str(tmp_path)],
+                llm_factory=factory([], seen))
+    assert code == 2 and "needs --base-url" in capsys.readouterr().err
+    def stop(model_id, profile, **settings):
+        seen.update(settings)
+        raise ValueError("stop here")
+    assert main([str(site_map_file), "--provider", "openai-compatible", "--base-url", "http://localhost:11434/v1",
+                 "--model", "llama3", "--out", str(tmp_path)], llm_factory=stop) == 1
+    assert seen["provider"] == "openai-compatible" and seen["base_url"] == "http://localhost:11434/v1"
+    assert seen["temperature"] is None
+
+
+def test_replay_offers_the_same_providers():
+    import re
+    from pathlib import Path
+
+    from webmcp_forge_drafter.cli import PROVIDERS
+    text = (Path(__file__).resolve().parents[2] / "explorer" / "src" / "webmcp_forge_explorer" / "replay_cli.py").read_text("utf-8")
+    choices = re.search(r'"--provider", choices=\(([^)]*)\)', text).group(1)
+    assert tuple(re.findall(r'"([^"]+)"', choices)) == PROVIDERS
+
+
+def test_openai_compatible_talks_to_the_given_server_with_its_own_key(monkeypatch):
+    """A tiny OpenAI-style server on this machine: the request goes there, with WEBMCP_FORGE_API_KEY, never OpenAI's."""
+    import threading
+    from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
+
+    seen = {}
+
+    class Answer(BaseHTTPRequestHandler):
+        def do_POST(self):
+            seen["path"], seen["auth"] = self.path, self.headers.get("Authorization")
+            seen["body"] = json.loads(self.rfile.read(int(self.headers["Content-Length"])))
+            body = json.dumps({"id": "1", "object": "chat.completion", "created": 0, "model": "llama3",
+                               "choices": [{"index": 0, "finish_reason": "stop",
+                                            "message": {"role": "assistant", "content": "hello"}}],
+                               "usage": {"prompt_tokens": 1, "completion_tokens": 1, "total_tokens": 2}}).encode()
+            self.send_response(200)
+            self.send_header("Content-Type", "application/json")
+            self.send_header("Content-Length", str(len(body)))
+            self.end_headers()
+            self.wfile.write(body)
+
+        def log_message(self, *args):
+            pass
+
+    server = ThreadingHTTPServer(("127.0.0.1", 0), Answer)
+    threading.Thread(target=server.serve_forever, kwargs={"poll_interval": 0.01}, daemon=True).start()
+    try:
+        monkeypatch.setenv("OPENAI_API_KEY", "openai-secret")
+        monkeypatch.setenv("WEBMCP_FORGE_API_KEY", "local-key")
+        llm = make_llm("llama3", None, max_tokens=50, temperature=None, provider="openai-compatible",
+                       base_url=f"http://127.0.0.1:{server.server_address[1]}/v1")
+        assert llm.invoke("hi").content == "hello"
+    finally:
+        server.shutdown()
+        server.server_close()
+    assert seen["path"] == "/v1/chat/completions" and seen["auth"] == "Bearer local-key"
+    assert seen["body"]["model"] == "llama3"

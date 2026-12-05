@@ -30,7 +30,7 @@ from webmcp_forge_schema.permission import PermissionDenied, load_permission
 from webmcp_forge_run import layout
 from webmcp_forge_run.collect import InputError, check_names
 
-PROVIDERS = ("", "bedrock", "openai")
+PROVIDERS = ("", "bedrock", "openai", "anthropic", "openai-compatible")
 MODEL_RE = re.compile(r"[A-Za-z0-9][A-Za-z0-9._:/@+-]{0,199}")
 NEVER_TOUCH_RE = re.compile(r"/[^\x00-\x20\x7f?#]{0,99}")     # starts with /, no space, no query (the scanner checks the rest)
 COUNT_RE = re.compile(r"\d{1,12}")
@@ -184,7 +184,7 @@ def parse_settings(form: dict[str, Any], out_root: Path) -> Settings:
         raise InputError(f"a run called {run_name} exists already in {(out_root / site_id).as_posix()}: pick another run name")
     provider = _text(form, "provider", "provider", 20)
     if provider not in PROVIDERS:
-        raise InputError("provider: bedrock, openai or empty (the tool's default)")
+        raise InputError("provider: bedrock, openai, anthropic, openai-compatible or empty (the tool's default)")
     model = _text(form, "model", "model", 200)
     if model and not MODEL_RE.fullmatch(model):
         raise InputError("model: letters, digits and . _ : / @ + - only")

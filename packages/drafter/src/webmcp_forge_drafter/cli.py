@@ -10,10 +10,12 @@ import sys
 from collections.abc import Callable
 from pathlib import Path
 from typing import Any
+from urllib.parse import urlsplit
 
 from botocore.exceptions import BotoCoreError, ClientError
 from langchain_core.language_models.chat_models import BaseChatModel
 from langchain_core.messages import BaseMessage
+from pydantic import SecretStr
 
 from webmcp_forge_schema import validate_doc
 from webmcp_forge_schema.permission import PermissionDenied, load_permission
@@ -29,23 +31,87 @@ from .unit_flow import DEFAULT_PARALLEL, run_units_agent
 
 DEFAULT_REGION = "eu-north-1"
 DEFAULT_MAX_TOKENS = 16000
-PROVIDERS = ("bedrock", "openai")
-_UNSET = object()  # --temperature not given: 0 for Bedrock, none for OpenAI
+PROVIDERS = ("bedrock", "openai", "anthropic", "openai-compatible")
+_UNSET = object()  # --temperature not given: see default_temperature
 SITE_ID_RE = re.compile(r"^[a-z0-9][a-z0-9-]{0,62}$")
+# The key of an `openai-compatible` server (Ollama needs none). Never OPENAI_API_KEY: that key must not go to another
+# company's server by mistake.
+COMPATIBLE_KEY = "WEBMCP_FORGE_API_KEY"
+
+
+PROVIDER_HELP = ("where the model runs (default: bedrock, or env WEBMCP_FORGE_PROVIDER). Keys from the environment: "
+                 "openai OPENAI_API_KEY, anthropic ANTHROPIC_API_KEY, "
+                 "openai-compatible WEBMCP_FORGE_API_KEY (optional) with --base-url; bedrock uses AWS sign-in")
+BASE_URL_HELP = ("--provider openai-compatible: the server's address, for example http://localhost:11434/v1 (Ollama) "
+                 "or https://openrouter.ai/api/v1 (or env WEBMCP_FORGE_BASE_URL)")
+
+
+def default_temperature(provider: str) -> float | None:
+    """0 (the same answer each run), but none for OpenAI and OpenAI-style servers: newer OpenAI models reject it."""
+    return None if provider in ("openai", "openai-compatible") else 0.0
+
+
+def base_url_from(arg: str | None, provider: str) -> str | None:
+    """`--base-url`, or env WEBMCP_FORGE_BASE_URL. Only `openai-compatible` uses it, and it needs one."""
+    url = arg or os.environ.get("WEBMCP_FORGE_BASE_URL") or None
+    if provider != "openai-compatible":
+        if arg:
+            raise ValueError(f"--base-url is only for --provider openai-compatible, not {provider}")
+        return None
+    if not url:
+        raise ValueError("--provider openai-compatible needs --base-url (or env WEBMCP_FORGE_BASE_URL), "
+                         "for example http://localhost:11434/v1 for Ollama")
+    try:
+        parts = urlsplit(url)
+        parts.port                                       # raises ValueError for a port that is not a number
+    except ValueError:
+        parts = None
+    if parts is None or parts.scheme not in ("http", "https") or not parts.hostname:
+        raise ValueError("--base-url must be an http or https address with a valid port")
+    if parts.username or parts.password:
+        raise ValueError("--base-url must not hold a user name or password: put the key in WEBMCP_FORGE_API_KEY")
+    return url
+
+
+def factory_args(provider: str, base_url: str | None) -> dict[str, Any]:
+    """The keywords for `make_llm` beyond the common ones. None for Bedrock, so a test's fake factory needs no more."""
+    if provider == "bedrock":
+        return {}
+    return {"provider": provider, **({"base_url": base_url} if base_url else {})}
+
+
+def _key(*names: str) -> SecretStr:
+    """The key as a SecretStr, so an error of the client (a pydantic error shows its input) never prints it."""
+    for name in names:
+        if value := os.environ.get(name):
+            return SecretStr(value)
+    raise ValueError(f"{' or '.join(names)} is not set")
 
 
 def make_llm(model_id: str, profile: str | None, *, max_tokens: int, temperature: float | None,
-             region: str = DEFAULT_REGION, provider: str = "bedrock") -> BaseChatModel:
+             region: str = DEFAULT_REGION, provider: str = "bedrock", base_url: str | None = None) -> BaseChatModel:
     """A chat model. `profile=None` uses the normal AWS credential chain; `temperature=None` sends none.
 
-    `provider="openai"` uses the OpenAI API with the key in `OPENAI_API_KEY` (`profile` is ignored).
+    The key of each provider comes from the environment (`profile` is for Bedrock only):
+    `openai` OPENAI_API_KEY, `anthropic` ANTHROPIC_API_KEY, `openai-compatible` WEBMCP_FORGE_API_KEY (optional) and `base_url` (Ollama, OpenRouter, vLLM, ...).
     """
     if provider == "openai":
         from langchain_openai import ChatOpenAI
 
-        if not os.environ.get("OPENAI_API_KEY"):
-            raise ValueError("OPENAI_API_KEY is not set")
-        return ChatOpenAI(model=model_id, max_tokens=max_tokens, temperature=temperature)
+        return ChatOpenAI(model=model_id, max_tokens=max_tokens, temperature=temperature, api_key=_key("OPENAI_API_KEY"))
+    if provider == "openai-compatible":
+        from langchain_openai import ChatOpenAI
+
+        if not base_url:
+            raise ValueError("--provider openai-compatible needs --base-url")
+        key = SecretStr(os.environ.get(COMPATIBLE_KEY) or "not-needed")   # the client wants some key; a local server reads none
+        return ChatOpenAI(model=model_id, max_tokens=max_tokens, temperature=temperature, api_key=key, base_url=base_url)
+    if provider == "anthropic":
+        from langchain_anthropic import ChatAnthropic
+
+        return ChatAnthropic(model=model_id, max_tokens=max_tokens, temperature=temperature, api_key=_key("ANTHROPIC_API_KEY"))
+    if provider != "bedrock":
+        raise ValueError(f"unknown provider {provider!r} (use one of: {', '.join(PROVIDERS)})")
 
     from langchain_aws import ChatBedrockConverse
 
@@ -88,8 +154,8 @@ def main(argv: list[str] | None = None, *, llm_factory: Callable[..., BaseChatMo
     parser = argparse.ArgumentParser(prog="webmcp-forge-draft", description=__doc__)
     parser.add_argument("site_map", type=Path, help="path to site-map.json")
     parser.add_argument("--provider", choices=PROVIDERS, default=None,
-                        help="where the model runs (default: bedrock, or env WEBMCP_FORGE_PROVIDER); "
-                             "openai needs env OPENAI_API_KEY")
+                        help=PROVIDER_HELP)
+    parser.add_argument("--base-url", metavar="URL", help=BASE_URL_HELP)
     parser.add_argument("--model", help="model id (or env WEBMCP_FORGE_MODEL)")
     parser.add_argument("--profile", default=None,
                         help="AWS profile (default: the normal AWS credential chain)")
@@ -101,7 +167,7 @@ def main(argv: list[str] | None = None, *, llm_factory: Callable[..., BaseChatMo
     parser.add_argument("--max-tokens", type=_positive_int, default=DEFAULT_MAX_TOKENS, metavar="N",
                         help=f"most tokens the model may write in one answer (default: {DEFAULT_MAX_TOKENS})")
     parser.add_argument("--temperature", type=_temperature, default=_UNSET, metavar="X",
-                        help="sampling temperature (default: 0 on Bedrock, none on OpenAI, whose newer "
+                        help="sampling temperature (default: 0; none on openai and openai-compatible, whose newer "
                              "models reject it); 'none' sends none (the model's default)")
     parser.add_argument("--no-prompt-caching", action="store_true",
                         help="do not ask Bedrock to cache the conversation prefix")
@@ -125,6 +191,11 @@ def main(argv: list[str] | None = None, *, llm_factory: Callable[..., BaseChatMo
     model_id = args.model or os.environ.get("WEBMCP_FORGE_MODEL")
     if not model_id:
         print(with_old_names("model id required (--model or WEBMCP_FORGE_MODEL)"), file=sys.stderr)
+        return 2
+    try:
+        base_url = base_url_from(args.base_url, provider)
+    except ValueError as exc:
+        print(str(exc), file=sys.stderr)
         return 2
 
     try:
@@ -152,23 +223,18 @@ def main(argv: list[str] | None = None, *, llm_factory: Callable[..., BaseChatMo
         site_map["scan"]["site_kinds"] = record.get("site_kinds", [])  # #428: read by job_checklist.py
         site_map["scan"]["never_touch"] = record.get("never_touch", [])  # #352: read by account_skips.py
 
-    openai = provider == "openai"
     if args.temperature is _UNSET:
-        args.temperature = None if openai else 0.0
-    factory_args = {"provider": "openai"} if openai else {}  # a custom factory must accept `provider` to be used with OpenAI
+        args.temperature = default_temperature(provider)
     try:
         llm = llm_factory(model_id, args.profile, max_tokens=args.max_tokens, temperature=args.temperature,
-                          **factory_args)
+                          **factory_args(provider, base_url))
     except (BotoCoreError, ClientError, ValueError) as exc:  # langchain-aws reports a bad profile as ValueError
-        if openai:
-            print(f"openai error: cannot create the OpenAI client: {exc}", file=sys.stderr)
-        else:
-            print(f"bedrock error: cannot create the Bedrock client: {exc}", file=sys.stderr)
+        print(f"{provider} error: cannot create the {provider} client: {exc}", file=sys.stderr)
         return 1
     site_dir = args.out / site_id
     try:
         # OpenAI caches long prompts by itself; the cachePoint middleware is Bedrock-only.
-        caching = {"prompt_caching": not args.no_prompt_caching and not openai, "cache_ttl": args.cache_ttl}
+        caching = {"prompt_caching": not args.no_prompt_caching and provider == "bedrock", "cache_ttl": args.cache_ttl}
         if args.flow == "units":
             run = run_units_agent(site_map, llm, model_name=model_id, parallel=args.parallel, **caching)
         else:

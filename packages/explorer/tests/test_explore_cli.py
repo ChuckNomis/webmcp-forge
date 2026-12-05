@@ -161,7 +161,7 @@ def test_bad_site_id_exit_2(tmp_path, fakes, site_id):
     [LOCAL, "--site-id", "shop"],                                  # no model anywhere
     [LOCAL, "--site-id", "shop", "--model", "m1", "--max-writes", "-1"],
     [LOCAL, "--site-id", "shop", "--model", "m1", "--max-steps-per-task", "0"],
-    [LOCAL, "--site-id", "shop", "--model", "m1", "--provider", "gemini"],
+    [LOCAL, "--site-id", "shop", "--model", "m1", "--provider", "geminy"],
     [LOCAL, "--model", "m1"],                                      # no --site-id
 ])
 def test_bad_input_exit_2(tmp_path, fakes, argv):

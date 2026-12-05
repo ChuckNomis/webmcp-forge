@@ -83,8 +83,8 @@ class _Joined:
 
 
 def _is_provider_error(exc: AgentError) -> bool:
-    """Bedrock or OpenAI refused (throttling, no access, a bad key): every other call would fail too."""
-    return str(exc).startswith(("bedrock error", "openai error"))
+    """The provider refused (throttling, no access, a bad key): every other call would fail too."""
+    return str(exc).startswith(("bedrock error", "openai error", "anthropic error", "model error"))
 
 
 def _shown(ids: list[str]) -> dict[str, Any]:

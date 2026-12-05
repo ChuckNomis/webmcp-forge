@@ -15,6 +15,8 @@ from langchain_aws.middleware import BedrockPromptCachingMiddleware
 from langchain_core.language_models.chat_models import BaseChatModel
 from langchain_core.messages import AIMessage, BaseMessage, HumanMessage
 from langgraph.errors import GraphRecursionError
+from anthropic import AnthropicError
+from langchain_core.exceptions import ModelError
 from openai import OpenAIError
 
 from webmcp_forge_schema.code_stamp import code_stamp
@@ -115,8 +117,9 @@ def _cut_at_max_tokens(state: dict[str, Any]) -> bool:
     if last_ai is None:
         return False
     meta = last_ai.response_metadata
-    # Bedrock / OpenAI chat completions / OpenAI Responses API
-    return (meta.get("stopReason") == "max_tokens" or meta.get("finish_reason") == "length"
+    # Bedrock / OpenAI chat completions / Anthropic / LangChain's shared field / OpenAI Responses API
+    return (meta.get("stopReason") == "max_tokens" or meta.get("finish_reason") in ("length", "max_tokens")
+            or meta.get("stop_reason") == "max_tokens" or meta.get("normalized_finish_reason") == "length"
             or (meta.get("status") == "incomplete"
                 and (meta.get("incomplete_details") or {}).get("reason") == "max_output_tokens"))
 
@@ -248,8 +251,12 @@ def _run_graph(agent: Any, messages: list[BaseMessage], repairs: int = 0, limit:
                          state["messages"]) from exc
     except (BotoCoreError, ClientError) as exc:  # throttling, access denied, network ...
         raise AgentError(f"bedrock error: {exc}", state["messages"]) from exc
-    except OpenAIError as exc:  # bad key, rate limit, network ...
+    except OpenAIError as exc:  # bad key, rate limit, network ... (also an openai-compatible server)
         raise AgentError(f"openai error: {exc}", state["messages"]) from exc
+    except AnthropicError as exc:
+        raise AgentError(f"anthropic error: {exc}", state["messages"]) from exc
+    except ModelError as exc:  # LangChain's shared error of a model client
+        raise AgentError(f"model error: {exc}", state["messages"]) from exc
     return state
 
 

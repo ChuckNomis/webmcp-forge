@@ -142,6 +142,32 @@ def test_output_cut_at_max_tokens_is_a_clear_error(site_map):
     assert info.value.messages[-1].type == "ai"
 
 
+@pytest.mark.parametrize("meta", [{"stop_reason": "max_tokens"}, {"finish_reason": "max_tokens"},
+                                  {"normalized_finish_reason": "length"}], ids=["anthropic", "anthropic-shared", "langchain"])
+def test_a_cut_answer_of_every_provider_is_seen(site_map, meta):
+    from langchain_core.messages import AIMessage
+    from webmcp_forge_drafter.agent import AgentError
+    llm = ScriptedChatModel(responses=[AIMessage(content="", response_metadata=meta)])
+    with pytest.raises(AgentError, match="max_tokens"):
+        run_agent(site_map, llm, model_name="m")
+    assert llm.cursor == 1
+
+
+def test_an_anthropic_error_ends_the_run_with_its_conversation(site_map):
+    import httpx
+    from anthropic import AuthenticationError
+    from webmcp_forge_drafter.agent import AgentError
+
+    class Refused(ScriptedChatModel):
+        def _generate(self, *args, **kwargs):
+            request = httpx.Request("POST", "https://api.anthropic.com/v1/messages")
+            raise AuthenticationError("bad key", response=httpx.Response(401, request=request), body=None)
+
+    with pytest.raises(AgentError, match="^anthropic error") as info:
+        run_agent(site_map, Refused(responses=[]), model_name="m")
+    assert info.value.messages
+
+
 def test_cut_draft_call_stops_at_once_instead_of_retrying(site_map):
     """A DraftResult call cut in half would fail to parse and be retried, and be cut again ..."""
     from langchain_core.messages import AIMessage

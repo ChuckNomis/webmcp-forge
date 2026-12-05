@@ -259,9 +259,11 @@ buttons, every write refused (--dry-run-irreversible)</span></label>
 </fieldset>
 <fieldset><legend>Model (draft and explore)</legend>
 <div class="pair"><label>Provider <select name="provider"><option value="">default (bedrock, or WEBMCP_FORGE_PROVIDER)</option>
-<option>bedrock</option><option>openai</option></select></label>
+<option>bedrock</option><option>openai</option><option>anthropic</option>
+<option>openai-compatible</option></select></label>
 <label>Model <input name="model" placeholder="empty: WEBMCP_FORGE_MODEL"></label></div>
-<p class="hint">The draft stage always uses the model. It costs money.</p>
+<p class="hint">The draft stage always uses the model. It costs money. The keys come from <code>.env</code>; openai-compatible
+reads its address from WEBMCP_FORGE_BASE_URL there.</p>
 </fieldset>
 <fieldset id="explore-options" disabled><legend><label class="check"><input type="checkbox" name="explore"><span>Explore: a
 model uses the site in a Chrome of its own (costs money)</span></label></legend>

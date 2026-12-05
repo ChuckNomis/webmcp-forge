@@ -37,8 +37,11 @@ def main(argv: list[str] | None = None) -> int:
     p.add_argument("--repair", type=int, choices=(1, 2), default=0, metavar="N",
                    help="then let the agent repair the failed tools and replay again, N rounds (1 or 2; uses a model)")
     p.add_argument("--model", help="--repair: model id (default: env WEBMCP_FORGE_MODEL)")
-    p.add_argument("--provider", choices=("bedrock", "openai"),
-                   help="--repair: where the model runs (default: env WEBMCP_FORGE_PROVIDER, else bedrock)")
+    p.add_argument("--provider", choices=("bedrock", "openai", "anthropic", "openai-compatible"),
+                   help="--repair: where the model runs (default: env WEBMCP_FORGE_PROVIDER, else bedrock); "
+                        "the keys as for webmcp-forge-draft")
+    p.add_argument("--base-url", metavar="URL",
+                   help="--repair with --provider openai-compatible: the server's address (or env WEBMCP_FORGE_BASE_URL)")
     p.add_argument("--profile", help="--repair: AWS profile (Bedrock)")
     args = p.parse_args(argv)
     try:
@@ -91,7 +94,7 @@ def _repair_model(args, site_map, draft):
     """--repair: the site map and the chat model, checked before any browser starts."""
     import os
 
-    from webmcp_forge_drafter.cli import PROVIDERS, make_llm
+    from webmcp_forge_drafter.cli import PROVIDERS, base_url_from, default_temperature, factory_args, make_llm
     if site_map is None:
         raise ValueError("--repair needs the site-map.json next to the draft")
     if errors := validate_doc("site-map", site_map):
@@ -106,9 +109,9 @@ def _repair_model(args, site_map, draft):
     if args.provider not in PROVIDERS:
         raise ValueError(f"unknown provider {args.provider!r} (WEBMCP_FORGE_PROVIDER); use one of: {', '.join(PROVIDERS)}")
     args.model = model
-    openai = args.provider == "openai"
-    return make_llm(model, args.profile, max_tokens=16000, temperature=None if openai else 0.0,
-                    **({"provider": "openai"} if openai else {}))
+    base_url = base_url_from(args.base_url, args.provider)
+    return make_llm(model, args.profile, max_tokens=16000, temperature=default_temperature(args.provider),
+                    **factory_args(args.provider, base_url))
 
 
 def _rounds(args, draft, replay, site_map, llm):
@@ -121,7 +124,7 @@ def _rounds(args, draft, replay, site_map, llm):
 
     def repair(d, failures, round_no):
         return repair_draft(d, site_map, failures, llm, round_no=round_no, model_name=args.model,
-                            prompt_caching=args.provider != "openai")
+                            prompt_caching=args.provider == "bedrock")   # cachePoint is for Bedrock only
 
     def save(d):
         if not validate_doc("scan-result", d):

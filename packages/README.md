@@ -62,7 +62,7 @@ uv run webmcp-forge-scan http://localhost:3003 --site-id restful-booker-local --
 #    with another value for that field, from a fixed list) and
 #    --fill-dependent (fill forms round by round, so selects the page fills get their options)
 
-# 2. turn the site-map into draft tools (needs AWS access to Bedrock, or an OpenAI key with `--provider openai` or `WEBMCP_FORGE_PROVIDER=openai`; see `drafter/README.md`)
+# 2. turn the site-map into draft tools (needs a model: Bedrock (the default), or `--provider openai`, `anthropic` or `openai-compatible` with its key; see `drafter/README.md`)
 uv run webmcp-forge-draft out/restful-booker-local/site-map.json --model "$WEBMCP_FORGE_MODEL"
 #    by default one small call per distinct thing on the site, then a merge (--flow units);
 #    --flow single is one long conversation, cheaper (see `drafter/README.md`, "The unit flow")

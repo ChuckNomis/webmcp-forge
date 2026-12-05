@@ -33,7 +33,8 @@ from urllib.parse import urljoin, urlsplit
 
 from botocore.exceptions import BotoCoreError, ClientError
 from langchain_core.tools import BaseTool, StructuredTool
-from webmcp_forge_drafter.cli import PROVIDERS, SITE_ID_RE, make_llm
+from webmcp_forge_drafter.cli import (BASE_URL_HELP, PROVIDER_HELP, PROVIDERS, SITE_ID_RE, base_url_from,
+                                       default_temperature, factory_args, make_llm)
 from webmcp_forge_scanner.login import Login, LoginFailed, secret_password
 from webmcp_forge_schema import validate_doc
 from webmcp_forge_schema.rescan import rescan_errors, same_origin_url
@@ -151,9 +152,8 @@ def _parser() -> argparse.ArgumentParser:
                         "one task each, no plan and no new tasks; the seed defaults to the site-map.json next to it")
     p.add_argument("--resume", action="store_true",
                    help="continue the saved run in the output folder (same site id, URL, model)")
-    p.add_argument("--provider", choices=PROVIDERS, default=None,
-                   help="where the model runs (default: bedrock, or env WEBMCP_FORGE_PROVIDER); "
-                        "openai needs env OPENAI_API_KEY")
+    p.add_argument("--provider", choices=PROVIDERS, default=None, help=PROVIDER_HELP)
+    p.add_argument("--base-url", metavar="URL", help=BASE_URL_HELP)
     p.add_argument("--model", metavar="ID", help="model id (or env WEBMCP_FORGE_MODEL)")
     p.add_argument("--profile", metavar="NAME",
                    help="AWS profile (default: the normal AWS credential chain)")
@@ -413,6 +413,11 @@ def main(argv: list[str] | None = None, *, llm_factory=make_llm,
         _err(with_old_names("model id required (--model or WEBMCP_FORGE_MODEL)"))
         return 2
     try:
+        base_url = base_url_from(args.base_url, provider)
+    except ValueError as exc:
+        _err(str(exc))
+        return 2
+    try:
         permission = load_permission(args.permission, args.url)
     except PermissionDenied as exc:
         _err(f"no permission: {exc}")
@@ -484,10 +489,9 @@ def main(argv: list[str] | None = None, *, llm_factory=make_llm,
              "another --out")
         return 2
 
-    factory_args = {"provider": "openai"} if provider == "openai" else {}
     try:
         llm = llm_factory(model_id, args.profile, max_tokens=MODEL_MAX_TOKENS,
-                          temperature=None if provider == "openai" else 0.0, **factory_args)
+                          temperature=default_temperature(provider), **factory_args(provider, base_url))
     except (BotoCoreError, ClientError, ValueError) as exc:
         _err(f"{provider} error: cannot create the model client: {exc}")
         return 1

@@ -56,7 +56,8 @@ Cost is not printed: prices change, so multiply the tokens by your model's price
 
 Run from `packages/`. It needs `npx` (Node.js) for `chrome-devtools-mcp`, Playwright's
 Chromium (`uv run playwright install chromium`) and model access: Bedrock (AWS credentials, region
-`eu-north-1`) or OpenAI (`OPENAI_API_KEY`). The model id comes from `--model` or
+`eu-north-1`), OpenAI, Anthropic or an OpenAI-compatible server (see the drafter README, "Model providers").
+The model id comes from `--model` or
 `WEBMCP_FORGE_MODEL`, the provider from `--provider` or `WEBMCP_FORGE_PROVIDER` (default
 `bedrock`), the same as `webmcp-forge-draft` (it reuses the `webmcp-forge-drafter` package's `make_llm`).
 
@@ -95,7 +96,8 @@ Options (`uv run webmcp-forge-explore --help`):
 | `--seed SITE_MAP` | none | A scanner's `site-map.json`; the explorer adds its steps and flows to it (`build_site_map`). Must be valid, and from the same site as the URL (the guard's rule: scheme, host with `www.` ignored, and port; see "What is the same site"). A seed from another site is refused (exit 2) before Chrome starts: its pages and forms would be rebound to this site. The result's `scan.site_id` and `scan.target_url` are this run's (`--site-id`, the URL), not the seed's. |
 | `--rescan SCAN_RESULT` | none | Run only the agent's experiments: the draft's `rescan_requests` of kind `explore` (#375), one task each, no plan call and no new tasks. The seed defaults to the `site-map.json` next to the draft. See "Experiments (--rescan)". |
 | `--resume` | off | Continue the saved run in `<out>/<site_id>/` (see below). |
-| `--provider bedrock\|openai` | `bedrock` (or env `WEBMCP_FORGE_PROVIDER`) | Where the model runs; `openai` needs `OPENAI_API_KEY`. |
+| `--provider bedrock\|openai\|anthropic\|openai-compatible` | `bedrock` (or env `WEBMCP_FORGE_PROVIDER`) | Where the model runs; the keys are in the drafter README, "Model providers". |
+| `--base-url URL` | env `WEBMCP_FORGE_BASE_URL` | `--provider openai-compatible` only: the server's address. |
 | `--model ID` | env `WEBMCP_FORGE_MODEL` | The model id. None at all: exit 2, and the error names an old name still set (`MANIFEST_CREATOR_MODEL`: rename it to `WEBMCP_FORGE_MODEL`, #594; also for `webmcp-forge-replay --repair`). |
 | `--profile NAME` | the normal AWS credential chain | AWS profile (Bedrock only). |
 | `--max-steps-per-task N` | 40 (15 with `--rescan`) | Agent steps for one task; then the task fails and the run goes on. |
@@ -112,7 +114,7 @@ Options (`uv run webmcp-forge-explore --help`):
 | `--login-secret NAME` | none | Read the password from the AWS Secrets Manager secret `NAME` (plain text, or JSON with a `"password"` key) instead of the environment variable; it wins if both are set. Same code as the scanner's `--login-secret` (`webmcp_forge_scanner.login.secret_password`, region `eu-north-1`). An unreadable or empty secret, or `""`, is exit 2; the message never holds the value. |
 | `--out DIR` | `out` | Files go to `DIR/<site_id>/`. |
 
-The model writes at most 16000 tokens per answer (Bedrock gets temperature 0, OpenAI none); that is
+The model writes at most 16000 tokens per answer (temperature 0, but none for openai and openai-compatible); that is
 not the run budget `--max-tokens`.
 
 Exit codes:
@@ -2238,7 +2240,7 @@ Short story: the replay says `add_to_cart` failed ("page load 1: step 2 (click b
 fix both by hand. Now:
 
 ```
-uv run webmcp-forge-replay out/<site_id>/scan-result.json --repair 2 [--model ID] [--provider bedrock|openai] [--profile P]
+uv run webmcp-forge-replay out/<site_id>/scan-result.json --repair 2 [--model ID] [--provider P] [--base-url URL] [--profile P]
 ```
 
 ```mermaid

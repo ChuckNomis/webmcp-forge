@@ -561,3 +561,13 @@ def test_ui_is_a_subcommand(capsys):
     with pytest.raises(SystemExit) as exit_:
         main(["ui", "--help"])
     assert exit_.value.code == 0 and "--port" in capsys.readouterr().out
+
+
+@pytest.mark.parametrize("provider", ["anthropic", "openai-compatible"])
+def test_every_provider_of_the_drafter_can_be_picked(provider):
+    """The page offers each provider the commands take, and the settings accept it."""
+    from webmcp_forge_drafter.cli import PROVIDERS as TOOL_PROVIDERS
+    from webmcp_forge_run.pipeline import PROVIDERS
+    from webmcp_forge_run.ui import BODY
+    assert set(PROVIDERS) - {""} == set(TOOL_PROVIDERS)
+    assert f"<option>{provider}</option>" in BODY

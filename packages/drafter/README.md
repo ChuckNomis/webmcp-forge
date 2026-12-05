@@ -18,7 +18,8 @@ uv run webmcp-forge-draft out/<site_id>/site-map.json --provider openai --model 
 # -> out/<site_id>/scan-result.json: the draft, checked by the validator (exit 0 = no validation errors)
 ```
 
-- **It needs a model:** an OpenAI key (`--provider openai`) or AWS access to Bedrock in `eu-north-1` (the default).
+- **It needs a model:** a key for OpenAI or Anthropic, any OpenAI-compatible server (Ollama, OpenRouter), or
+  AWS access to Bedrock in `eu-north-1` (the default). See "Model providers".
   Every real run so far used OpenAI; the first Bedrock run is #57. See [Setup](#setup).
 - **It reads** a `site-map.json` from `webmcp-forge-scan` or `webmcp-forge-explore` (and the owner's permission file, `--permission`),
   and **writes** a draft that a person reviews with `webmcp-forge-publish review`. Nothing is published by it.
@@ -864,6 +865,47 @@ uv run webmcp-forge-draft out/<site_id>/site-map.json
 - A missing key, a bad key, rate limits and network errors end the run with exit 1 and a one-line
   `openai error: ...` message, like the Bedrock errors do.
 
+### Model providers
+
+`--provider` (or env `WEBMCP_FORGE_PROVIDER`) picks where the model runs. The same code makes the model for
+`webmcp-forge-draft`, `webmcp-forge-explore` and `webmcp-forge-replay --repair` (`make_llm` in `cli.py`).
+
+```bash
+uv run webmcp-forge-draft out/my-site/site-map.json --provider anthropic --model <an Anthropic model id>
+uv run webmcp-forge-draft out/my-site/site-map.json --provider openai-compatible \
+    --base-url http://localhost:11434/v1 --model llama3     # Ollama on this computer
+```
+
+| `--provider` | Key (from the environment) | Default temperature |
+|---|---|---|
+| `bedrock` (default) | AWS sign-in (`--profile`, `AWS_PROFILE`), region `eu-north-1` | 0 |
+| `openai` | `OPENAI_API_KEY` | none (newer models reject one) |
+| `anthropic` | `ANTHROPIC_API_KEY` | 0 |
+| `openai-compatible` | `WEBMCP_FORGE_API_KEY` (optional: a local server needs none), and `--base-url` or `WEBMCP_FORGE_BASE_URL` | none |
+
+- `openai-compatible` never sends `OPENAI_API_KEY`: the server may belong to another company (OpenRouter), and an
+  OpenAI key must not go there by mistake. It needs an `http` or `https` address; without one: exit 2.
+- `--base-url` with another provider is refused (exit 2), so a typo does not quietly use OpenAI.
+- A missing key ends the run with exit 1 and one line, for example `anthropic error: cannot create the anthropic
+  client: ANTHROPIC_API_KEY is not set`. (`webmcp-forge-replay --repair` checks it before the browser starts, so there it
+  is exit 2, like other bad input.) An error of the provider during the run (a bad key, a rate limit) ends it with
+  exit 1 and `agent failed: anthropic error: ...` (or `openai error`, `bedrock error`, `model error`); the
+  conversation so far is saved. An answer cut at `--max-tokens` stops the run at once for every provider.
+- The keys go to the client as hidden values (`SecretStr`), so an error of the client does not print them.
+- The SDKs' own settings still apply: `OPENAI_BASE_URL` moves `--provider openai`, and `ANTHROPIC_BASE_URL` moves
+  `--provider anthropic`, to another server with that provider's key. Set them only for a server you trust.
+- `--base-url` must be `http` or `https` with a valid port and no user name or password (put a key in
+  `WEBMCP_FORGE_API_KEY`).
+- **Gemini is not offered yet.** LangChain's Gemini client turns the free-form parts of the answer (a tool's
+  `input_schema`, `annotations` and `action`, and the `evidence` map) into plain strings in what it tells the model,
+  so a draft would not validate. It needs a conversion at the Gemini boundary and a test with a real key (planned).
+- Prompt caching (`cachePoint`) is for Bedrock only. The other providers get no cache markers.
+- The agent asks for its answers as tool calls (LangChain's `ToolStrategy`), so a model must support tool calls.
+  A small local model may not, or may answer badly; the validator still checks every draft.
+- Tested here: each client is made with its own key and settings, and `openai-compatible` talks to a small
+  OpenAI-style server on this computer with `WEBMCP_FORGE_API_KEY`. A real Anthropic or Ollama run was not
+  part of the tests.
+
 Or keep the settings in a file: `cp .env.example .env`, edit it, and load it into your terminal
 (the commands are at the top of `packages/.env.example`). The code does not read `.env`
 itself, and `.env` is git-ignored.
@@ -872,18 +914,19 @@ itself, and `.env` is git-ignored.
 
 ```bash
 uv run webmcp-forge-draft out/<site_id>/site-map.json \
-    [--provider bedrock|openai] [--model ID] [--profile NAME] [--out DIR] [--max-tokens N] [--temperature X|none] \
+    [--provider bedrock|openai|anthropic|openai-compatible] [--base-url URL] [--model ID] [--profile NAME] [--out DIR] [--max-tokens N] [--temperature X|none] \
     [--no-prompt-caching] [--cache-ttl 5m|1h] [--flow single|units] [--parallel N] [--permission FILE]
 ```
 
 | Option | Meaning |
 |---|---|
-| `--provider` | `bedrock` (default) or `openai`. Falls back to `WEBMCP_FORGE_PROVIDER`. `openai` reads the key from `OPENAI_API_KEY` |
+| `--provider` | `bedrock` (default), `openai`, `anthropic` or `openai-compatible`. Falls back to `WEBMCP_FORGE_PROVIDER`. Keys: see "Model providers" |
+| `--base-url` | `--provider openai-compatible` only: the server's address, for example `http://localhost:11434/v1`. Falls back to `WEBMCP_FORGE_BASE_URL` |
 | `--model` | Model id for the chosen provider. Falls back to `WEBMCP_FORGE_MODEL`. Neither: exit 2 with `model id required (--model or WEBMCP_FORGE_MODEL)`, plus a hint for each old name still set (`MANIFEST_CREATOR_MODEL`: rename it to `WEBMCP_FORGE_MODEL`, #594) |
 | `--profile` | AWS profile. Default: none, so the normal AWS credential chain is used (environment variables, `AWS_PROFILE`, SSO, an instance role). Region is `eu-north-1` |
 | `--out` | Output directory (default `out`). Files: `<out>/<site_id>/scan-result.json`, `scan-result.original.json` (an untouched copy, so `webmcp-forge-publish review` can show hand edits) and `agent-transcript.json` |
 | `--max-tokens` | Most tokens the model may write in one answer (default `16000`). The whole draft is one answer, so a big site needs room |
-| `--temperature` | Sampling temperature (default `0` on Bedrock, none on OpenAI). `none` sends no temperature, so the model's own default applies |
+| `--temperature` | Sampling temperature (default `0`; none on `openai` and `openai-compatible`). `none` sends no temperature, so the model's own default applies |
 | `--no-prompt-caching` | Turn Bedrock prompt caching off |
 | `--cache-ttl` | How long Bedrock keeps the cache: `5m` (default) or `1h` |
 | `--flow` | `units` (default): one small call per unit, then a merge (see "The unit flow"). `single`: one conversation writes the whole draft (about 4 to 5 times fewer input tokens, but it forgets more) |

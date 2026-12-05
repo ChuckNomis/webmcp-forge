@@ -30,8 +30,11 @@ the full runtime it loads), `tools.json`, `tools.md` (each tool and its pages) a
 and the steps for a developer, WordPress, Wix and Shopify). You host every file yourself; nothing is loaded from
 another server.
 
-**Planned (next phases):** more model providers (Gemini, Anthropic, any OpenAI-compatible URL), and a skill so that
-your own coding agent can do the AI part with your own subscription.
+**Model providers:** OpenAI, Anthropic, AWS Bedrock, or any OpenAI-compatible server (Ollama on your own
+computer, OpenRouter): `--provider` and a key in the environment ([drafter](packages/drafter/README.md), "Model
+providers").
+
+**Planned:** a skill so that your own coding agent can do the AI part with your own subscription, and Gemini.
 
 ## Try it
 
@@ -48,8 +51,8 @@ uv run webmcp-forge-publish export out/my-site/scan-result.json --approve   # th
 ```
 
 A site other than localhost needs a permission file, written by the site's owner (`--permission`; see
-[the scanner README](packages/scanner/README.md)). The drafting step uses a model and costs money: an OpenAI key, or
-AWS access to Bedrock ([drafter](packages/drafter/README.md)).
+[the scanner README](packages/scanner/README.md)). The drafting step uses a model and costs money (a local model through Ollama costs
+nothing but is weaker); see [drafter](packages/drafter/README.md).
 
 On Windows, the wrapper `webmcp-forge` at the repo root (short name `wmf`) runs every tool from the right folder with
 UTF-8 on and `.env` loaded for the model commands: `.\webmcp-forge scan http://localhost:3000 --site-id my-site`.
