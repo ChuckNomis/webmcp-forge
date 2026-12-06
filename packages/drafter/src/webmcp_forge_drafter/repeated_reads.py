@@ -21,14 +21,15 @@ def join_repeated_reads(doc: dict[str, Any], only: set[str] | None = None) -> No
         if tool["action"]["type"] != "dom_simulation" or (only is not None and tool["name"] not in only):
             continue
         kept: list[dict[str, Any]] = []
-        read: set[str] = set()   # the extract selectors since the last step that is not a read
+        read: set[tuple] = set()   # the extract selectors (and attributes, #735) since the last step that is not a read
         for st in tool["action"]["steps"]:
             if st["op"] not in _READS:
                 read.clear()
             elif st["op"] == "extract":
-                if st.get("selector") in read:
+                key = (st.get("selector"), tuple(st.get("attributes") or ()))
+                if key in read:
                     continue
-                read.add(st.get("selector"))
+                read.add(key)
             kept.append(st)
         dropped = len(tool["action"]["steps"]) - len(kept)
         if dropped:

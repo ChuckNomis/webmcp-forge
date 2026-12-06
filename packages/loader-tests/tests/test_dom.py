@@ -788,6 +788,73 @@ def test_one_long_text_is_cut(loader_page):
     assert len(run(page, steps)["data"][0]["texts"][0]) == 2000
 
 
+# ---- extract with named attributes (#735) ----
+
+CARDS = """() => document.getElementById("app").insertAdjacentHTML("beforeend", `
+  <a class="card" data-id="6384" data-title="Ridge 500" data-token="t0k3n" href="/models/ridge-500/">Ridge 500 <b>new</b></a>
+  <a class="card" data-id="5104" data-title="Transalp" href="http://example.invalid/transalp">Transalp</a>
+  <a class="card" data-id="9999" data-title="Hidden" href="/models/hidden/" style="display:none">Hidden</a>
+  <div class="card" data-title="No id">Plain</div>`)"""
+
+
+def extract_attrs(selector: str, attributes: list[str]) -> dict:
+    return {"op": "extract", "selector": selector, "attributes": attributes}
+
+
+def test_extract_returns_the_named_attributes_of_each_shown_card(loader_page):
+    steps = [extract_attrs(".card", ["data-id", "data-title", "href"])]
+    page = open_dom(loader_page, dom_tool(steps))
+    page.evaluate(CARDS)
+    origin = page.evaluate("location.origin")
+
+    out = run(page, steps)
+
+    # the hidden card is not read, a link to another site has no href, a missing attribute is null
+    assert out["data"] == [{"selector": ".card", "items": [
+        {"text": "Ridge 500 new", "data-id": "6384", "data-title": "Ridge 500", "href": f"{origin}/models/ridge-500/"},
+        {"text": "Transalp", "data-id": "5104", "data-title": "Transalp", "href": None},
+        {"text": "Plain", "data-id": None, "data-title": "No id", "href": None},
+    ]}]
+
+
+@pytest.mark.parametrize("name", ["data-token", "data-csrf", "data-api-key", "data-session-id", "style", "onclick"])
+def test_extract_refuses_an_attribute_that_may_hold_a_secret_before_any_step_runs(loader_page, name):
+    steps = [step("click", "#search"), extract_attrs(".card", ["data-id", name])]
+    page = open_dom(loader_page, dom_tool(steps), validate=False)   # the loader checks it by itself, as for a hand-edited manifest
+    page.evaluate(CARDS)
+
+    out = run(page, steps)
+
+    assert out["ok"] is False and out["step"] == 2 and name in out["error"]
+    assert clicks(page) == []
+    # the preflight stops at the first click, but it still checks the names of every step
+    assert preflight(page) == {"ok": False, "error": out["error"], "step": 2}
+
+
+def test_a_card_with_only_an_id_and_no_text_is_found(loader_page):
+    steps = [extract_attrs(".icon-card", ["data-id"])]
+    page = open_dom(loader_page, dom_tool(steps))
+    page.evaluate("""() => document.getElementById("app").insertAdjacentHTML("beforeend",
+      '<span class="icon-card" data-id="6​384" style="display:inline-block;width:20px;height:20px"></span>')""")
+
+    out = run(page, steps)
+
+    assert out["ok"] is True and out["data"] == [{"selector": ".icon-card", "items": [{"text": "", "data-id": "6384"}]}]
+
+
+@pytest.mark.parametrize("href", ["http://user:pw@{host}/models/x/", "/models/" + "x" * 600, "ridge-500"])
+def test_an_href_is_not_given_with_a_login_too_long_or_off_the_site_by_its_base(loader_page, href):
+    steps = [extract_attrs(".card", ["href"])]
+    page = open_dom(loader_page, dom_tool(steps))
+    host = page.evaluate("location.host")
+    page.evaluate("""(h) => { const b = document.createElement("base"); b.href = "http://example.invalid/";
+                              if (h === "ridge-500") document.head.appendChild(b);
+                              document.getElementById("app").insertAdjacentHTML("beforeend", `<a class="card">Ridge 500</a>`);
+                              document.querySelector("a.card").setAttribute("href", h); }""", href.format(host=host))
+
+    assert run(page, steps)["data"] == [{"selector": ".card", "items": [{"text": "Ridge 500", "href": None}]}]
+
+
 # ---- approval, cancel, limits ----
 
 DANGER = [step("fill", "#checkin", "x"), step("click", "#danger")]

@@ -239,3 +239,16 @@ def test_request_that_cannot_be_recorded_is_reported_not_dropped(monkeypatch):
 def test_find_bundle_endpoints():
     js = 'fetch("/api/room/"+id); x="/api/booking"; y="/static/a"'
     assert find_bundle_endpoints(js) == ["/api/booking", "/api/room/"]
+
+
+def test_a_cut_form_body_leaves_out_its_last_pair():
+    """#749 review: a form body past the scrub window is cut, so its last value may be cut too: it is left out."""
+    body = "action=hb_compare&password=" + "x" * 7900 + "&city=" + "y" * 1000
+    assert _redacted_sample(body, "application/x-www-form-urlencoded") == "action=hb_compare&password=REDACTED"
+
+
+def test_a_form_body_cut_inside_a_name_or_with_one_pair_keeps_no_cut_pair():
+    head = "action=hb_compare&password="
+    cut_in_name = head + "x" * (8000 - len(head) - len("&city")) + "&city=haifa"
+    assert _redacted_sample(cut_in_name, "application/x-www-form-urlencoded") == "action=hb_compare&password=REDACTED"
+    assert _redacted_sample("password=" + "x" * 8100, "application/x-www-form-urlencoded") == "password=REDACTED"

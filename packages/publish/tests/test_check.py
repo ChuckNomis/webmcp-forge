@@ -150,6 +150,21 @@ def test_an_approval_sentence_must_name_inputs_of_its_tool(draft):
     assert check_manifest(draft["manifest"]) == ["create_booking: approval.summary placeholder {{room}} is not an input"]
 
 
+def test_an_extract_may_not_read_an_attribute_that_may_hold_a_secret(draft):
+    """#735: a hand-edited manifest is checked too, so a secret-like name is refused here as well as in the loader."""
+    step = {"op": "extract", "selector": "a.card", "attributes": ["data-id", "data-title"]}
+    draft["manifest"]["tools"].append({"name": "list_models", "description": "Each model's name and id.",
+                                       "input_schema": {"type": "object", "properties": {}, "required": []},
+                                       "annotations": {"readOnlyHint": True}, "consequential": False,
+                                       "action": {"type": "dom_simulation", "steps": [step]}})
+    assert check_manifest(draft["manifest"]) == []
+
+    step["attributes"].append("data-csrf-token")
+
+    assert check_manifest(draft["manifest"]) == ["list_models: step 1 reads the attribute data-csrf-token, whose name "
+                                                 "says it may hold a secret; read another attribute or remove it"]
+
+
 def test_a_manifest_that_is_not_an_object_is_refused():
     assert check_manifest([1, 2]) == ["the file is not a JSON object"]
 

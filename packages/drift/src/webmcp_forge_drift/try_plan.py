@@ -20,7 +20,8 @@ Each entry:
   the order of the file, always, even when a tool before them failed. Use them to put things back (empty the cart).
 
 A `request` is a plain fetch the page makes itself: `{"method": "GET" or "POST" ..., "path": "/cart.js", "body": {...}}`
-(a path on the site, an optional JSON body). It is for the checks and the clean-up that no tool does ("is the cart empty?",
+(a path on the site, an optional JSON body; with `"encoding": "form"` a flat object sent urlencoded, as the manifest's
+api_call does, #748). It is for the checks and the clean-up that no tool does ("is the cart empty?",
 "clear it"). It goes through the same guard as everything else: a write needs `--allow-writes`.
 """
 from __future__ import annotations
@@ -29,7 +30,7 @@ import json
 import re
 from dataclasses import dataclass, field
 from typing import Any
-from urllib.parse import urlsplit
+from urllib.parse import urlencode, urlsplit
 
 from webmcp_forge_drift.permission import InputError
 
@@ -135,9 +136,18 @@ def parse_plan(text: str | bytes, *, site_url: str | None = None) -> list[Entry]
     return entries
 
 
+FORM_TYPE = "application/x-www-form-urlencoded;charset=UTF-8"   # what fetch sends with a URLSearchParams body
+
+
+def form_text(body: dict[str, Any]) -> str:
+    """A form body as the page's URLSearchParams writes it: 7.0 as 7, true, null (#748)."""
+    return urlencode({k: v if isinstance(v, str) else json.dumps(int(v) if isinstance(v, float) and v.is_integer() else v)
+                      for k, v in body.items()})
+
+
 def _request(value: Any, what: str) -> dict[str, Any]:
-    if not isinstance(value, dict) or set(value) - {"method", "path", "body"}:
-        raise InputError(f"{what}: `request` must be an object with `method`, `path` and an optional `body`")
+    if not isinstance(value, dict) or set(value) - {"method", "path", "body", "encoding"}:
+        raise InputError(f"{what}: `request` must be an object with `method`, `path`, an optional `body` and `encoding`")
     method = str(value.get("method", "GET")).upper()
     if method not in REQUEST_METHODS:
         raise InputError(f"{what}: the request method must be one of {', '.join(REQUEST_METHODS)}")
@@ -147,7 +157,13 @@ def _request(value: Any, what: str) -> dict[str, Any]:
     body = value.get("body")
     if body is not None and not isinstance(body, (dict, list)):
         raise InputError(f"{what}: the request `body` must be a JSON object or list")
-    return {"method": method, "path": path, **({"body": body} if body is not None else {})}
+    encoding = value.get("encoding", "json")
+    if encoding not in ("json", "form"):
+        raise InputError(f"{what}: the request `encoding` must be json or form")
+    if encoding == "form" and not (isinstance(body, dict) and all(not isinstance(v, (dict, list)) for v in body.values())):
+        raise InputError(f"{what}: a request with encoding form needs a flat object `body`")
+    return {"method": method, "path": path, **({"body": body} if body is not None else {}),
+            **({"encoding": "form"} if encoding == "form" else {})}
 
 
 def run_order(entries: list[Entry]) -> list[Entry]:

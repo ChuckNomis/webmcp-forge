@@ -28,7 +28,7 @@ from webmcp_forge_drift import try_changes
 from webmcp_forge_drift.browser import FAKE_BASE, LOADER_PATH, PageView, Session, short
 from webmcp_forge_drift.sources import Loaded
 from webmcp_forge_drift.try_guard import WritePolicy
-from webmcp_forge_drift.try_plan import Entry, run_order
+from webmcp_forge_drift.try_plan import Entry, form_text, run_order
 from webmcp_forge_schema.bodies import post_text
 from webmcp_forge_drift.try_tool import describe_tool, group_requests
 
@@ -61,9 +61,10 @@ _CALL = """async ([name, input, timeoutMs]) => {
   }
 }"""
 
-_FETCH = """async ([method, path, body, timeoutMs]) => {
+_FETCH = """async ([method, path, body, timeoutMs, form]) => {
   const init = { method, credentials: "include", headers: {} };
-  if (body !== undefined && body !== null) { init.body = JSON.stringify(body); init.headers["Content-Type"] = "application/json"; }
+  if (form) init.body = new URLSearchParams(body);   // fetch sets the form Content-Type itself (#748)
+  else if (body !== undefined && body !== null) { init.body = JSON.stringify(body); init.headers["Content-Type"] = "application/json"; }
   const controller = new AbortController();
   const timer = setTimeout(() => controller.abort(), timeoutMs);
   try {
@@ -570,7 +571,8 @@ class Runner:
     def _request(self, page: Any, request: dict[str, Any], mark_refused: int) -> tuple[bool, str, Any]:
         method, path = request["method"], request["path"]
         try:
-            got = page.evaluate(_FETCH, [method, path, request.get("body"), CALL_TIMEOUT_MS])
+            body = form_text(request["body"]) if request.get("encoding") == "form" else request.get("body")
+            got = page.evaluate(_FETCH, [method, path, body, CALL_TIMEOUT_MS, request.get("encoding") == "form"])
         except PlaywrightError as error:
             refused = self.session.policy.refused[mark_refused:]
             why = f" ({refused[-1]})" if refused else ""

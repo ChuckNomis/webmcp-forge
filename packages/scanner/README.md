@@ -1183,7 +1183,9 @@ the form and stay `readOnlyHint: true` (see the drafter README, Annotations). Te
   for a non-JSON body its first 8000 characters, for a JSON body its strings in the order they
   are written until they add up to 8000 characters (later strings are left empty). The sample
   keeps only 2000 characters, so nothing visible changes, and a 2 MB answer stays fast (about
-  0.02 s). JSON nested too deeply to parse is scrubbed as text.
+  0.02 s). JSON nested too deeply to parse is scrubbed as text. An urlencoded body longer than
+  8000 characters loses its last pair too, when it has more than one (it may be cut in its name or value, #749): after a long
+  `password` value is `REDACTED`, the sample can be short, and the replay reads its values as inputs.
 - **A multipart body** (#730: a `FormData` POST, or a `<form enctype="multipart/form-data">` in a
   dry run) keeps its text fields, written like an urlencoded body with the same rules (a secret
   name's value `REDACTED`, every value scrubbed, 2000 characters). A **file part** keeps only its
