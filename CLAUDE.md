@@ -8,6 +8,9 @@ WebMCP Forge turns a website into a draft set of WebMCP tools. It is open source
 one. WebMCP is the browser technology it uses (`document.modelContext`). The test sites, their answer keys, the golden
 scorer and the bench live in a separate private repo (`webmcp-forge-testbed`); nothing here may import them or link
 to them, and `packages/repo-tests` fails if a real-site name, the old project name or a path into the private test sites comes back.
+The testbed installs the packages of this checkout (editable, from the folder next to it) and loads the fixtures of
+`packages/conftest.py` and `packages/loader-tests/tests/conftest.py` by path, so a change to a command, to
+`webmcp_forge_publish.paths` or to those fixtures can break it: its nightly CI runs against this repo's `main`.
 
 The design of the open-source form: the runtime (`loader/`) and `tools.json` are hosted by the site owner (no CDN, no
 signing): `webmcp-forge-publish export` writes the folder and its deploy manual. Agent mode: the skill `skills/webmcp-forge/SKILL.md` lets a person's own coding agent do the model's work with `webmcp-forge-draft prompt|site|finish` (no key; `drafter/src/webmcp_forge_drafter/agent_mode.py`). The skill first asks the person who writes the draft (the agent, or a model they name with their key) and whether to run the explorer on a model they name. Keep the skill true when a command it names changes (`drafter/tests/test_agent_mode.py` runs each of its draft commands, with a scripted model in place of every model).
