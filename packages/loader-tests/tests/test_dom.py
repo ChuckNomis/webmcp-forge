@@ -842,13 +842,13 @@ def test_a_card_with_only_an_id_and_no_text_is_found(loader_page):
     assert out["ok"] is True and out["data"] == [{"selector": ".icon-card", "items": [{"text": "", "data-id": "6384"}]}]
 
 
-@pytest.mark.parametrize("href", ["http://user:pw@{host}/models/x/", "/models/" + "x" * 600, "nx500"])
+@pytest.mark.parametrize("href", ["http://user:pw@{host}/models/x/", "/models/" + "x" * 600, "ridge-500"])
 def test_an_href_is_not_given_with_a_login_too_long_or_off_the_site_by_its_base(loader_page, href):
     steps = [extract_attrs(".card", ["href"])]
     page = open_dom(loader_page, dom_tool(steps))
     host = page.evaluate("location.host")
     page.evaluate("""(h) => { const b = document.createElement("base"); b.href = "http://example.invalid/";
-                              if (h === "nx500") document.head.appendChild(b);
+                              if (h === "ridge-500") document.head.appendChild(b);
                               document.getElementById("app").insertAdjacentHTML("beforeend", `<a class="card">Ridge 500</a>`);
                               document.querySelector("a.card").setAttribute("href", h); }""", href.format(host=host))
 

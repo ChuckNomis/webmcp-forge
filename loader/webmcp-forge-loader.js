@@ -2,7 +2,7 @@
 (() => {
   "use strict";
   const LOG = "[webmcp-forge]";
-  const LOADER_VERSION = "1.0.0";
+  const LOADER_VERSION = "1.1.0";
 
   const ownFetch = window.fetch.bind(window);
   const OwnRequest = window.Request;
