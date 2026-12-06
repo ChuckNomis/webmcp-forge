@@ -1463,6 +1463,30 @@ def test_single_brace_route_token_is_flagged(expected, mutate, example_result, s
     assert expected in validate_scan_result(example_result, site_map)
 
 
+# The explorer hid the typed word "room" in /api/rooms: a tool on /api/<typed>s calls a path that is not there.
+def _hidden(name, mark, where):
+    return (f"{name}: hidden value {mark} in {where}; the site does not send it: use a {{{{placeholder}}}} "
+            f"or a request whose {where} has no hidden value")
+
+
+HIDDEN_VALUE_CASES = [
+    (_hidden("get_room", "<typed>", "path"),
+     lambda r: tool(r, "get_room")["action"]["request"].update(path="/api/<typed>s/{{roomid}}")),
+    (_hidden("search_rooms", "<card>", "query"),
+     lambda r: tool(r, "search_rooms")["action"]["request"]["query"].update(checkin="<card>")),
+    (_hidden("search_rooms", "<typed>", "query"),
+     lambda r: tool(r, "search_rooms")["action"]["request"]["query"].update(checkin=["<typed>"])),
+    (_hidden("create_booking", "<typed>", "body"),
+     lambda r: tool(r, "create_booking")["action"]["request"]["body"].update(firstname="<typed>")),
+]
+
+
+@pytest.mark.parametrize("expected, mutate", HIDDEN_VALUE_CASES)
+def test_a_hidden_value_in_a_path_or_query_is_flagged(expected, mutate, example_result, site_map):
+    mutate(example_result)
+    assert expected in validate_scan_result(example_result, site_map)
+
+
 def test_single_brace_route_token_in_dom_navigate_is_flagged(tiers_pair):
     result, sm = tiers_pair
     tool(result, "check_availability_ui")["action"]["steps"][0]["url"] = "/reservation/{id}"

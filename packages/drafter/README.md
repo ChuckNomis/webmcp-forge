@@ -3078,6 +3078,11 @@ name (or `scan-result:`). An empty list means every claim traces back to the sit
   `get_room: route token {id} in path; use a {{placeholder}}`. Checked in `request.path`, query
   values (`in query`), `navigate_to` and DOM `navigate` URLs (`in navigate url`). Path matching
   treats `{id}` as "any value", which is why this needs its own check.
+- **Hidden values:** the explorer writes `<typed>` or `<card>` where it hid a value. The site never
+  sends that text, so a tool on `/api/<typed>s` calls a path that is not there:
+  `get_room: hidden value <typed> in path; the site does not send it: use a {{placeholder}} or a
+  request whose path has no hidden value`. Checked in the same places as the route tokens, and in
+  the whole `query` and `body` (also a value in a list or a nested object).
 - **input_schema:** if `get_room`'s `roomid` is optional, the loader would call
   `/api/room/undefined`, so `get_room: path placeholder {{roomid}} must be required`. Every
   `{{name}}` in a request path or `navigate_to` must be in `required`. The schema must also pass

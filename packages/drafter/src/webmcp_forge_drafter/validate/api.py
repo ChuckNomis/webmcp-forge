@@ -142,6 +142,13 @@ def _route_token_errors(name: str, action: dict[str, Any]) -> list[str]:
                    if st["op"] == "navigate" and st.get("url")]
     errors = [f"{name}: route token {token} in {where}; use a {{{{placeholder}}}}"
               for where, text in places for token in _ROUTE_TOKEN.findall(_ANY_BRACES.sub(" ", text))]
+    # The explorer writes <typed> and <card> where it hid a value: the site never sends that text.
+    # The query and body as JSON text, so a value in a list or a nested object counts too.
+    if action["type"] == "api_call":
+        places += [(where, json.dumps(action["request"].get(where))) for where in ("query", "body")]
+    errors += [f"{name}: hidden value {mark} in {where}; the site does not send it: use a {{{{placeholder}}}} "
+               f"or a request whose {where} has no hidden value"
+               for where, text in places for mark in ("<typed>", "<card>") if mark in text]
     return list(dict.fromkeys(errors))
 
 

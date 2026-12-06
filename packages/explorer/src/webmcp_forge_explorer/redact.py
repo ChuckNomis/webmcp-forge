@@ -27,6 +27,7 @@ _UUID = re.compile(r"[0-9a-fA-F]{8}-[0-9a-fA-F]{4}-[0-9a-fA-F]{4}-[0-9a-fA-F]{4}
 _HEX = re.compile(r"[0-9a-fA-F]{16,}")
 _TOKEN_CHARS = re.compile(r"[A-Za-z0-9_-]{20,}")
 _CARD_RUN = re.compile(r"(?<![\d])\d(?:[ -]?\d){12,18}(?![\d])")
+_URL_HEAD = re.compile(r"((?:[A-Za-z][A-Za-z0-9+.-]*:)?(?://[^/?#]*)?[^?#]*)(.*)", re.S)   # address and path, rest
 
 
 def _is_token_segment(seg: str) -> bool:
@@ -134,23 +135,30 @@ class TypedValues:
     from two threads (the recorder adds, the model's thread may scrub)."""
 
     def __init__(self) -> None:
-        self._forms: set[str] = set()
+        self._forms: dict[str, bool] = {}   # form -> replaced only as a whole word
         self._lock = threading.Lock()
 
-    def add(self, value: str) -> None:
+    def add(self, value: str, *, secret: bool = True) -> None:
+        """Remember a typed value. A value that is not a secret and has only letters and spaces
+        ("room") stays inside a longer word of a path (scrub(path=True)): the site's own "/api/rooms"
+        is not "/api/<typed>s". Any other value, and any other text, is replaced wherever it is."""
+        whole = not secret and all(c.isalpha() or c.isspace() for c in value)
         forms = typed_forms(value)
         with self._lock:
-            self._forms |= forms
+            for form in forms:
+                self._forms[form] = self._forms.get(form, True) and whole
 
-    def scrub(self, text):
-        """Typed values -> <typed>, card-shaped numbers -> <card>. Non-strings pass through."""
+    def scrub(self, text, *, path: bool = False):
+        """Typed values -> <typed>, card-shaped numbers -> <card>. Non-strings pass through. path=True
+        (a URL's address and path, a path template): a typed plain word is replaced only as a whole word."""
         if not isinstance(text, str) or not text:
             return text
         with self._lock:
-            forms = sorted(self._forms, key=len, reverse=True)   # longest first
-        for form in forms:
+            forms = sorted(self._forms.items(), key=lambda item: len(item[0]), reverse=True)   # longest first
+        for form, whole in forms:
             if form in text:
-                text = text.replace(form, TYPED)
+                text = (re.sub(rf"(?<!\w){re.escape(form)}(?!\w)", TYPED, text) if whole and path
+                        else text.replace(form, TYPED))
         return redact_cards(text)
 
     def scrub_item(self, item: dict) -> dict:
@@ -159,13 +167,15 @@ class TypedValues:
         SAMPLE_LIMIT characters (the schema's limit), after scrubbing, because scrubbing can lengthen."""
         out = dict(item)
         if isinstance(out.get("url"), str):
-            out["url"] = self.scrub(redact_url(out["url"]))
+            out["url"] = self.url(out["url"])
         if isinstance(out.get("query"), dict):
             out["query"] = {k: [self.scrub(v) for v in vs] if isinstance(vs, list) else self.scrub(vs)
                             for k, vs in out["query"].items()}
-        for key in ("request_body_sample", "response_sample", "path_template"):
+        for key in ("request_body_sample", "response_sample"):
             if key in out:
                 out[key] = self.scrub(out[key])
+        if "path_template" in out:
+            out["path_template"] = self.scrub(out["path_template"], path=True)
         for key in ("request_body_sample", "response_sample"):
             if isinstance(out.get(key), str):
                 out[key] = truncate(out[key], SAMPLE_LIMIT)   # after scrub: "pizza" -> "<typed>" is longer
@@ -177,5 +187,9 @@ class TypedValues:
         return out
 
     def url(self, url: str | None) -> str | None:
-        """redact_url, then typed values out (a GET form puts them in the query)."""
-        return self.scrub(redact_url(url)) if isinstance(url, str) else url
+        """redact_url, then typed values out: the address and path with scrub(path=True), the query and
+        fragment with the strict scrub (a GET form puts the typed text in the query)."""
+        if not isinstance(url, str):
+            return url
+        head, rest = _URL_HEAD.fullmatch(redact_url(url)).groups()
+        return self.scrub(head, path=True) + self.scrub(rest)

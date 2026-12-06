@@ -922,6 +922,15 @@ key name (`password`, `token`, ...), so `nick` would stay. The recorder writes
   `requests()` or `mark_flow_end()` hand it out (a value typed later is known only then). The fake
   identity's values stay. Values shorter than 3 characters are not replaced (`2` or `ab` are too
   common to replace safely).
+  **Paths:** in the address and path of a URL and in `path_template`, a typed value with only
+  letters and spaces (a search word such as `room`) is replaced only as a whole word: the site's own
+  `/api/rooms` stays, and `/rooms/room` becomes `/rooms/<typed>`. Before, `/api/rooms` became
+  `/api/<typed>s`, and a drafted tool on that path could not work. Everywhere else (the query and
+  fragment, the samples, the headers, the selectors and labels) typed text is replaced wherever it
+  is, also inside a longer word: `?q=sea%20room` becomes `?q=sea%20<typed>`. A password, a card
+  number and the login's values are replaced wherever they are, also in a path. Bad: a typed word
+  that the site joins to other letters or digits in a path (`/tags/sea%20room`) stays. Test:
+  `tests/test_recorder_unit.py::test_a_typed_word_inside_a_longer_word_of_the_site_stays`.
   **Length cut:** after the replacing, `request_body_sample` and
   `response_sample` are cut to 2000 characters (`webmcp_forge_scanner.payloads.SAMPLE_LIMIT`, the
   schema's `maxLength`), because `<typed>` is longer than a short typed word and a sample the

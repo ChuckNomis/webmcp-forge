@@ -131,6 +131,22 @@ def test_short_typed_values_do_not_mangle_samples(tmp_path):
     assert rec._export_requests(rec._requests)[0]["request_body_sample"] == '{"qty": 2, "id": "12"}'
 
 
+def test_a_typed_word_inside_a_longer_word_of_the_site_stays(tmp_path):
+    """The run typed "room" in a search box: the site's own path /api/rooms stays. Everywhere else
+    (query, samples, selectors) typed text is hidden wherever it is, also inside a longer word."""
+    rec = _id_recorder(tmp_path)
+    _fill(rec, "room")
+    item = _item("r1", "step:s1", url="http://127.0.0.1:2/api/rooms?q=sea%20room", query={"q": ["sea room"]},
+                 response='{"rooms": ["Sea room"]}')
+    item["path_template"] = "/api/rooms"
+    rec._add_request(item)
+    out = rec._export_requests(rec._requests)[0]
+    assert out["path_template"] == "/api/rooms" and out["url"].endswith("/api/rooms?q=sea%20<typed>")
+    assert out["query"]["q"] == ["sea <typed>"] and out["response_sample"] == '{"<typed>s": ["Sea <typed>"]}'
+    assert rec._typed.url("http://127.0.0.1:2/rooms/room#room") == "http://127.0.0.1:2/rooms/<typed>#<typed>"
+    assert not rec._selector_safe("button[data-user=id_room]")
+
+
 def test_step_label_equal_to_the_typed_value_is_blanked(tmp_path):
     rec = _id_recorder(tmp_path)
     rec._on_step({"page": None}, {"kind": "fill", "css_selector": "input.n", "label": "REAL_NICKNAME",

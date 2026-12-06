@@ -641,7 +641,7 @@ class Recorder:
         if kind == "fill" and not is_identity_value(self.identity, value):
             # Only fake identity values are kept; the step script sends raw text. The raw text is
             # remembered (memory only) so it can be scrubbed out of request samples.
-            self._typed.add(value)
+            self._typed.add(value, secret=False)
             if value and label.strip() == value.strip():
                 label = ""   # a label that shows the typed text
             value = ""
