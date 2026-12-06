@@ -32,12 +32,13 @@ Run every command from the `packages/` folder of the webmcp-forge repo. In the e
      - **A model with their key**: ask for the provider (`anthropic`, `openai`, `openai-compatible` with its
        `--base-url`, or `bedrock`) and the exact model id. Do step 2K in place of steps 2 to 4.
    - **Run the explorer?** (default: no). It uses the site in a Chrome of its own, so it finds flows that the scan
-     cannot find (for example a booking in more than one step). It always needs a model with a key: ask for the
-     provider and the model id (they can be the same as the draft's). Tell the person that it can send up to 30
-     forms on the site (`--max-writes`, never a checkout or payment), and ask for a token budget (`--max-tokens`,
-     default 8000000).
+     cannot find (for example a booking in more than one step). It always needs a model (a key, or a local
+     `openai-compatible` server): ask for the provider and the model id (they can be the same as the draft's).
+     Tell the person that it can send up to 30 forms on the site (`--max-writes`; `--max-writes 0` sends none). It
+     refuses a write to a checkout path or a payment host, but it cannot know every order step: name such a path
+     with `--never-send PATH`. Ask for a token budget (`--max-tokens`, default 8000000).
 
-   A model needs its key in the environment (`ANTHROPIC_API_KEY`, `OPENAI_API_KEY`, or `WEBMCP_FORGE_API_KEY`;
+   A model with a key needs it in the environment (`ANTHROPIC_API_KEY`, `OPENAI_API_KEY`, or `WEBMCP_FORGE_API_KEY`;
    `bedrock` uses AWS credentials) or in `packages/.env`. With `packages/.env`, put `--env-file .env` after `uv run`,
    as in the examples. Without it, leave `--env-file .env` out.
 
@@ -55,8 +56,10 @@ Run every command from the `packages/` folder of the webmcp-forge repo. In the e
    uv run --env-file .env webmcp-forge-explore http://localhost:3000 --site-id my-site --seed out/my-site/site-map.json --provider anthropic --model MODEL --max-tokens BUDGET --out out/explore
    ```
 
-   It writes `out/explore/my-site/site-map.json`: the scan's map with the explorer's steps and flows added. Use
-   that file in place of `out/my-site/site-map.json` in all the next steps. It needs Node.js (`npx`). If it exits
+   It writes `out/explore/my-site/site-map.json`: the scan's map with the explorer's steps and flows added. In all
+   the next steps, use the folder `out/explore/my-site/` in place of `out/my-site/` (site map, answer, draft), and
+   add `--out out/explore` to the draft command of step 2K and to `finish`. The replay, the review and the export
+   read the `site-map.json` that is next to the draft. It needs Node.js (`npx`). If it exits
    with a code other than 0, show the person its last lines and use the scan's map. For a site other than
    localhost, add `--permission FILE`.
 
@@ -116,8 +119,14 @@ Run every command from the `packages/` folder of the webmcp-forge repo. In the e
 
    For a site other than localhost, add `--permission FILE`.
 
-   A tool with the check `failed` blocks the export. Fix it in `answer.json` (or move it to `skipped`), then run
-   `finish` and `replay` again.
+   A tool with the check `failed` blocks the export. If you wrote the draft, fix it in `answer.json` (or move it
+   to `skipped`), then run `finish` and `replay` again. If a model wrote it (step 2K), there is no `answer.json`:
+   tell the person, and offer a repair by their model (it calls the model again, so ask first), or to write the
+   draft yourself (steps 2 to 4):
+
+   ```bash
+   uv run --env-file .env webmcp-forge-replay out/my-site/scan-result.json --repair 1 --provider anthropic --model MODEL
+   ```
 
 6. Build the review page:
 

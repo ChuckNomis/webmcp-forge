@@ -844,7 +844,7 @@ Example: you use Claude Code and have no API key. Give it the skill `skills/webm
 `~/.agents/skills/`) and ask: "make my site at
 http://localhost:3000 agent-ready". The skill first asks you two questions: who writes the draft (the agent itself,
 the default, or a model you name with your key, which runs `webmcp-forge-draft --provider P --model M`), and whether
-to run the explorer (`webmcp-forge-explore`, which always needs a model with a key). In agent mode the agent runs
+to run the explorer (`webmcp-forge-explore`, which always needs a model: a key, or a local `openai-compatible` server). In agent mode the agent runs
 these commands; it is the model, so no key and no model call of this repo are needed:
 
 ```bash
@@ -880,7 +880,7 @@ Good: the agent gets the same instructions, read tools and checks as a model in 
 single flow only (not `--flow units`), and the review cannot show what the drafting cost.
 
 Code: `agent_mode.py`; `read_site_map` and `save_draft` in `cli.py` and `final_draft` in `agent.py` (key mode uses
-them too). Tests: `tests/test_agent_mode.py` (also: each `webmcp-forge-draft` command of the skill runs, and `finish`
+them too). Tests: `tests/test_agent_mode.py` (also: each `webmcp-forge-draft` command of the skill runs, with a scripted model in place of every model, and `finish`
 gives the same draft as key mode for the same answer, but for `token_usage`).
 
 ## Setup

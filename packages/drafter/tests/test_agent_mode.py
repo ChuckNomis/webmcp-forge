@@ -125,16 +125,22 @@ def test_non_ascii_text_prints(site_map_file, site_map, capsys):
 SKILL = Path(__file__).parents[3] / "skills" / "webmcp-forge" / "SKILL.md"
 
 
-def test_every_draft_command_of_the_skill_runs(site_map_file, answer_file, tmp_path, capsys):
-    lines = [line.strip() for line in SKILL.read_text("utf-8").splitlines()
-             if line.strip().startswith("uv run webmcp-forge-draft ")]
-    assert len(lines) >= 6
+def test_every_draft_command_of_the_skill_runs(site_map_file, answer_file, example_result, tmp_path, capsys):
+    """Each draft line of the skill runs; a scripted model stands in for every model, so no line can call one."""
+    from fakes import ScriptedChatModel, final
+
+    lines = [line.strip().replace("uv run --env-file .env ", "uv run ", 1) for line in SKILL.read_text("utf-8").splitlines()]
+    lines = [line for line in lines if line.startswith("uv run webmcp-forge-draft ")]
+    assert len(lines) >= 7
     paths = {"out/my-site/site-map.json": str(site_map_file), "out/my-site/answer.json": str(answer_file)}
     for line in lines:
         argv = [paths.get(a, a) for a in shlex.split(line)[3:]]
         if argv[0] == "finish":
             argv += ["--out", str(tmp_path / "out")]
-        assert main(argv) == 0, (line, capsys.readouterr().err)
+        elif argv[0] not in ("prompt", "site"):      # key mode (step 2K)
+            argv += ["--out", str(tmp_path / "key"), "--flow", "single"]
+        scripted = lambda *a, **k: ScriptedChatModel(responses=[final(example_result)])
+        assert main(argv, llm_factory=scripted) == 0, (line, capsys.readouterr().err)
 
 
 def test_finish_out_that_cannot_be_written_is_exit_2(site_map_file, answer_file, tmp_path, capsys):
