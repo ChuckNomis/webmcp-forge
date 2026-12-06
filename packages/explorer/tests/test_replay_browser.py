@@ -3,6 +3,7 @@ from __future__ import annotations
 
 from urllib.parse import urlsplit
 
+import json
 import socket
 import threading
 import time
@@ -135,6 +136,11 @@ class Handler(BaseHTTPRequestHandler):
             self.send_header("Content-Type", "application/json")
             self.end_headers()
             self.wfile.write(b'{"asked": ' + (body or b"null") + b"}")
+            return
+        if self.path == "/api/ajax":   # #749: a form POST answers with the form it was sent
+            self.send_header("Content-Type", "application/json")
+            self.end_headers()
+            self.wfile.write(json.dumps({"asked": body.decode()}).encode())
             return
         self.end_headers()
 
@@ -540,3 +546,29 @@ def test_a_body_entry_lets_the_read_go_and_not_the_write_on_one_path(explorer_br
         server.shutdown()
     assert compared == ("passed", "") and Handler.seen.count("POST /api/ajax") == 1, (compared, Handler.seen)
     assert noted == ("blocked", "POST /api/ajax") and Handler.seen.count("POST /api/ajax") == 1, noted
+
+
+def test_a_form_tool_on_a_body_entry_path_is_checked_like_a_get(explorer_browser):
+    """#749: an api_call POST whose form body fixes action=hb_compare (a read_posts body entry, #712) is called twice
+    with inputs from the scan's form bodies; the tool with the other action is never sent."""
+    Handler.seen = []
+    server = ThreadingHTTPServer(("127.0.0.1", 0), Handler)
+    threading.Thread(target=server.serve_forever, kwargs={"poll_interval": 0.01}, daemon=True).start()
+    url = f"http://127.0.0.1:{server.server_port}"
+    try:
+        site_map = {"pages": [], "requests": [
+            {"id": f"r{i}", "method": "POST", "url": url + "/api/ajax", "path_template": "/api/ajax", "status": 200,
+             "request_body_sample": f"action={action}&q={q}"}
+            for i, (action, q) in enumerate((("hb_compare", "a"), ("hb_compare", "b"), ("hb_note", "c"), ("hb_note", "d")))]}
+        compare, note = post_tool("compare", "/api/ajax"), post_tool("note", "/api/ajax")
+        for t, action in ((compare, "hb_compare"), (note, "hb_note")):
+            t["action"]["request"].update(encoding="form", body={"action": action, "q": "{{q}}"})
+        out = replay_draft(draft_of(url, [compare, note]), url, explorer_browser, site_map,
+                           read_posts=({"path": "/api/ajax", "body": {"action": "hb_compare"}},))
+    finally:
+        server.shutdown()
+    checks = out["checks"]
+    assert checks["compare"]["status"] == "passed", checks["compare"]
+    assert checks["note"]["status"] == "not checked", checks["note"]
+    assert Handler.seen.count("POST /api/ajax") == 2   # the compare's two calls only
+    assert validate_doc("scan-result", out) == []

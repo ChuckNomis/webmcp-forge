@@ -452,3 +452,16 @@ def test_a_body_entry_lets_one_action_go_and_not_the_other_on_one_path(drift_bro
     assert cards[0].status == "ok" and cards[0].refused == [], cards[0].answer
     assert cards[1].status == "error" and "writes are off" in cards[1].refused[0]
     assert shop.writes() == [("POST", "/api/ajax")]   # the compare only
+
+
+def test_a_form_plan_request_to_a_body_entry_path_goes_without_allow_writes(drift_browser, shop, tmp_path):
+    """#748: a plan `request` with "encoding": "form" sends an urlencoded body, so a body entry lets the read go and
+    still refuses the other action to the same path."""
+    shop.api["/api/ajax"] = (200, "application/json", '{"ok": true}')
+    entries = [{"request": {"method": "POST", "path": "/api/ajax", "encoding": "form", "body": {"action": action, "ids": 7}},
+                "page": "/"} for action in ("hb_compare", "hb_lead")]
+    cards = run_plan(drift_browser, shop, entries, tmp_path, read_posts=({"path": "/api/ajax", "body": {"action": "hb_compare"}},))
+
+    assert cards[0].status == "ok" and cards[0].refused == [], cards[0].answer
+    assert cards[1].status == "error" and "writes are off" in cards[1].refused[0]
+    assert shop.writes() == [("POST", "/api/ajax")]   # the compare only

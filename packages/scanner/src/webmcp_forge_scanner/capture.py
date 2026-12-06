@@ -212,7 +212,11 @@ def _redacted_sample(body: str | None, content_type: str | None) -> str | None:
             pass
         text = text[:_SCRUB_WINDOW]
     else:
+        cut = len(text) > _SCRUB_WINDOW
         text = text[:_SCRUB_WINDOW]  # cut before any regex runs
+        if cut and "&" in text:
+            # the last pair of a cut body may be cut too (its name or value): left out, so no reader takes it as whole (#749)
+            text = text[:text.rindex("&")]
         if _FORM_RE.match(text):
             return _form_sample(parse_qsl(text, keep_blank_values=True))
     return truncate(_scrub_text(text))

@@ -445,6 +445,36 @@ def test_a_non_ascii_read_post_in_the_plan_is_read_as_the_browser_sends_it(files
     assert try_cli.main(args(files, "--dry-run", "--permission", str(record))) == 0
 
 
+@pytest.mark.parametrize(("encoding", "action", "code"), [
+    ("form", "read", 0),       # the body holds the named field: a read
+    ("form", "write", 2),      # the other action to the same path: a write
+    ("json", "read", 2),       # a JSON body never matches a body entry
+    ("form", "read?ACTION=write", 2),   # the query holds the field too (#748 review)
+])
+def test_a_plan_request_to_a_body_entry_path_is_checked_with_its_body(files, capsys, tmp_path, encoding, action, code):
+    """#748: the up-front plan check gives the request's body to the read_posts rule (#712)."""
+    action, _, query = action.partition("?")
+    files[2].write_text(json.dumps([{"request": {"method": "POST", "path": "/api/do" + (f"?{query}" if query else ""),
+                                                 "encoding": encoding, "body": {"action": action, "ids": 7}}, "page": "/"}]),
+                        encoding="utf-8")
+    record = tmp_path / "permission.json"
+    record.write_text(json.dumps({"site": SITE, "approved_by": "Dana", "date": "2026-11-13",
+                                  "read_posts": [{"path": "/api/do", "body": {"action": "read"}}]}), encoding="utf-8")
+
+    assert try_cli.main(args(files, "--dry-run", "--permission", str(record))) == code
+    assert ("pass --allow-writes" in capsys.readouterr().err) == bool(code)
+
+
+@pytest.mark.parametrize("req", [
+    {"method": "POST", "path": "/a", "encoding": "xml", "body": {}},
+    {"method": "POST", "path": "/a", "encoding": "form", "body": {"a": {"b": 1}}},
+    {"method": "POST", "path": "/a", "encoding": "form", "body": [1]},
+])
+def test_a_form_request_needs_a_flat_object_body(req):
+    with pytest.raises(InputError, match="encoding"):
+        parse_plan(json.dumps([{"request": req, "page": "/"}]).encode())
+
+
 def test_a_site_that_is_not_localhost_needs_the_site_record_and_its_never_touch_is_kept(files, capsys, tmp_path):
     manifest = tmp_path / "shop.json"
     manifest.write_text(json.dumps(manifest_of("https://shop.example", [get_tool("get_menu", "/api/menu")])), encoding="utf-8")

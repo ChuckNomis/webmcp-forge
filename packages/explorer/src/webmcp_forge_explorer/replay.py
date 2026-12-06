@@ -34,7 +34,7 @@ import json
 import re
 import time
 from pathlib import Path
-from urllib.parse import parse_qsl, quote, unquote, unquote_plus, urljoin, urlsplit
+from urllib.parse import parse_qsl, quote, unquote, unquote_plus, urlencode, urljoin, urlsplit
 
 from jsonschema import validate
 from webmcp_forge_schema.get_verbs import get_verb_risk
@@ -465,7 +465,9 @@ PASSED, FAILED, NOT_CHECKED = "passed", "failed", "not checked"
 _INPUT = re.compile(r"\{\{(\w+)\}\}")
 _WHOLE_INPUT = re.compile(r"^\{\{(\w+)\}\}$")
 _URL_SAFE = "/:@!$&'()*+,;=-._~%[]"   # what Chrome leaves as it is in a path (RFC 3986, and [ ])
-REDACTED_MARKS = (TYPED, CARD, "{token}", "REDACTED")   # what redact.py writes in place of a value
+REDACTED_MARKS = (TYPED, CARD, "{token}", "REDACTED", "<file>")   # what redact.py (and the scanner, a file part) writes in place of a value
+SAMPLE_LIMIT = 2000   # the scanner cuts a request_body_sample here: a sample this long may be cut
+FORM_TYPE = "application/x-www-form-urlencoded;charset=UTF-8"   # what the loader's form body is sent as
 
 
 def _as_text(value) -> str:
@@ -480,7 +482,8 @@ def _as_text(value) -> str:
 def plain_read(tool: dict, read_posts: tuple[str, ...], site_url: str) -> bool:
     """A plain GET (`plain_get`), or an api_call POST the permission file lists in `read_posts` as a POST that
     only reads (#484, `is_read_post`: the exact path, on the site or a sister host), that asks nobody and needs
-    no login. The check calls it like a GET; the route lets that one POST go and still aborts every other write."""
+    no login. A form tool on a body entry (#712) counts when its body fixes the named field (#749). The check calls it
+    like a GET; the route lets that one POST go and still aborts every other write."""
     if plain_get(tool):
         return True
     request = tool["action"].get("request") or {}
@@ -489,7 +492,33 @@ def plain_read(tool: dict, read_posts: tuple[str, ...], site_url: str) -> bool:
     origin, path = split_target(str(request.get("path") or ""))
     site = urlsplit(site_url)
     sent = quote(path.split("?", 1)[0], safe=PATH_AS_SENT)    # as the browser sends it, spelled as the list is (a Hebrew path %-encoded)
-    return "{" not in path and is_read_post(read_posts, "POST", (origin or f"{site.scheme}://{site.netloc}") + sent, site_url)
+    url = (origin or f"{site.scheme}://{site.netloc}") + sent
+    if "{" in path:
+        return False
+    if request.get("encoding") != "form" or not isinstance(request.get("body"), dict):
+        return is_read_post(read_posts, "POST", url, site_url)
+    # #749: a body entry (#712) reads the form body the loader sends (null left out, as formBody and buildUrl do). An
+    # input is a probe longer than every entry value, so a field an input can fill never matches; the query and a
+    # csrf field go in too (a server may read either as the field).
+    if any(isinstance(v, (dict, list)) for v in request["body"].values()):
+        return False   # the loader refuses a form body that is not flat
+    probe = "0" * (max((len(v) for e in read_posts if isinstance(e, dict) for v in e["body"].values()), default=0) + 1)
+    csrf = request.get("csrf") or {}
+    extra = [(csrf["key"], probe)] if csrf.get("send_as") == "field" and csrf.get("key") else []
+    body = [(k, _form_value(v, probe)) for k, v in request["body"].items() if v is not None] + extra
+    query = parse_qsl(urlsplit(path).query, keep_blank_values=True) + [
+        (k, _form_value(v, probe)) for k, v in (request.get("query") or {}).items() if v is not None and v != ""]
+    return is_read_post(read_posts, "POST", url + ("?" + urlencode(query) if query else ""), site_url, urlencode(body), FORM_TYPE)
+
+
+def _form_value(value, probe: str) -> str:
+    """A fixed form value as the loader writes it (String(v)), or the probe for an input. A number JavaScript may
+    write another way (1e-7, past 2**53) is the probe too: it never matches (#749 review)."""
+    if isinstance(value, str):
+        return probe if _INPUT.search(value) else value
+    if isinstance(value, bool) or (isinstance(value, (int, float)) and abs(value) < 2**53 and float(value).is_integer()):
+        return _as_text(value)
+    return probe
 
 
 def _asks_nobody(tool: dict) -> bool:
@@ -582,6 +611,8 @@ def scan_inputs(tool: dict, site_map: dict | None, site_url: str) -> list[dict]:
             put(name, unquote(value))
         sent = dict(parse_qsl(u.query, keep_blank_values=True))
         for key, value in (request.get("query") or {}).items():
+            if value is None or value == "":
+                continue       # the loader leaves it out of the address (buildUrl)
             whole = _WHOLE_INPUT.match(value) if isinstance(value, str) else None
             if whole:
                 if key in sent:
@@ -592,7 +623,15 @@ def scan_inputs(tool: dict, site_map: dict | None, site_url: str) -> list[dict]:
                 fits = False   # an input that is only part of a query value is not read back
             elif sent.get(key) != _as_text(value):
                 fits = False
-        if method == "POST" and "body" in request:   # a read_posts POST (#484): its JSON body too (null is a body)
+        if method == "POST" and request.get("encoding") == "form" and "body" in request:   # a form body (#749), as the scanner keeps it: k=v&...
+            sample = r.get("request_body_sample") or ""
+            pairs = parse_qsl(sample, keep_blank_values=True)
+            template = request.get("body")
+            if (len(sample) >= SAMPLE_LIMIT or len({k for k, _ in pairs}) != len(pairs) or not isinstance(template, dict)
+                    or not _body_fits({k: v if isinstance(v, str) else _as_text(v) for k, v in template.items() if v is not None},
+                                     dict(pairs), put)):   # the loader leaves a null field out
+                continue       # cut by the scanner, a field twice, or another call
+        elif method == "POST" and "body" in request:   # a read_posts POST (#484): its JSON body too (null is a body)
             try:
                 body = json.loads(r.get("request_body_sample") or "")
             except ValueError:

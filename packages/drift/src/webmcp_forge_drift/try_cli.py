@@ -15,6 +15,7 @@ import re
 import sys
 from datetime import datetime
 from pathlib import Path
+from urllib.parse import urlsplit
 
 from webmcp_forge_drift.browser import launched_browser, short
 from webmcp_forge_drift.cli import _Parser
@@ -23,7 +24,7 @@ from webmcp_forge_drift.permission import InputError, is_never_touch, read_permi
 from webmcp_forge_drift.sources import load_loader, load_manifest
 from webmcp_forge_drift.try_check import PlanIssue, check_plan
 from webmcp_forge_drift.try_guard import WritePolicy
-from webmcp_forge_drift.try_plan import Entry, parse_plan, plan_origin, run_order
+from webmcp_forge_drift.try_plan import FORM_TYPE, Entry, form_text, parse_plan, plan_origin, run_order
 from webmcp_forge_drift.try_routes import browser_path
 from webmcp_forge_drift.try_report import EXIT_BAD_INPUT, EXIT_COULD_NOT_RUN, build_run, default_out, text_summary, write_run
 from webmcp_forge_drift.try_run import Live, Runner, start_session, stdin_lines
@@ -87,7 +88,10 @@ def _check_plan(entries: list[Entry], manifest: dict, policy: WritePolicy) -> No
         for path in (entry.page, entry.request["path"] if entry.request else None):
             if path and is_never_touch(policy.never_touch, policy.site_url + path):
                 raise InputError(f"plan entry {number}: {path} is under a never_touch path of the site record")
-        if entry.request and entry.request["method"] != "GET" and not policy.allow_writes                 and policy.refusal(entry.request["method"], policy.site_url + browser_path(entry.request["path"])) is not None:
+        form = entry.request and entry.request.get("encoding") == "form"   # a read_posts body entry reads it (#748)
+        if entry.request and entry.request["method"] != "GET" and not policy.allow_writes                 and policy.refusal(entry.request["method"], policy.site_url + browser_path(entry.request["path"])
+                                   + (f"?{query}" if (query := urlsplit(entry.request["path"]).query) else ""),
+                                   form_text(entry.request["body"]) if form else None, FORM_TYPE if form else None) is not None:
             raise InputError(f"plan entry {number}: a {entry.request['method']} request is a write: pass --allow-writes")
 
 
