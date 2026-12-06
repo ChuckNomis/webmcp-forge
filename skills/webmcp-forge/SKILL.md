@@ -85,7 +85,12 @@ Run every command from the `packages/` folder of the webmcp-forge repo. In the e
    uv run webmcp-forge-publish review out/my-site/scan-result.json
    ```
 
-   It writes `out/review.html`.
+   It writes `out/review.html`. To see the draft's sha256 in the terminal, run the export without `--approve`.
+   It writes nothing, prints the summary and `Draft sha256: ...`, and exits 4:
+
+   ```bash
+   uv run webmcp-forge-publish export out/my-site/scan-result.json
+   ```
 
 7. **Stop.** Tell the person:
    - to open `out/review.html` in a browser and read each tool, mainly the tools that write (they have
