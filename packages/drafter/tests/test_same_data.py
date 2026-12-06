@@ -96,6 +96,13 @@ def test_a_dom_read_compares_its_words_also_with_a_cut_answer():
     assert hint == "same data: 7 of 10 words it read are in list_events's saved answer"
 
 
+def test_a_dom_read_that_also_reads_attributes_gets_no_hint():
+    # #735: the ids it reads are not in the saved text, so the API answer may lack them; never suggest dropping it
+    tools, evidence = _tools()
+    tools[-1]["action"]["steps"][0]["attributes"] = ["data-id"]
+    assert "read_show" not in same_data_hints(tools, evidence, _site_map())
+
+
 def test_the_merge_table_line_carries_the_hint():
     tools, evidence = _tools()
     joined = _Joined(tools=tools, evidence=evidence, tool_unit={t["name"]: "u1" for t in tools})

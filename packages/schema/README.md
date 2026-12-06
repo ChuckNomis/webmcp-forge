@@ -37,6 +37,7 @@ A one-page map of this long README.
 | `webmcp_forge_schema/telemetry.py` | `TELEMETRY_HOST_SUFFIXES`, `TELEMETRY_HOST_PATHS` and `analytics_host(url)`: the beacon hosts (analytics, error and ad pings, #313), moved here from the scanner and the explorer (#552) so the scanner, the explorer (its recorder and `webmcp-forge-replay`) and the drafter's validator use one list |
 | `webmcp_forge_schema/get_verbs.py` | `get_verb_risk` (shared "this GET changes state" word rules), and `IRREVERSIBLE_VERBS` / `IRREVERSIBLE_STEMS`, which the loader copies |
 | `webmcp_forge_schema/approval.py` | `approval_level` (does a tool's own request need the visitor's approval: `person`, `agent` or `none`), `graphql_read`, and `loader_asks_why` (the loader's risk rule in Python). Used by the drafter's validator and the publisher |
+| `webmcp_forge_schema/extract_attributes.py` | `secret_attribute_errors(tool)` (#735): an `extract` step never names an attribute whose name says it may hold a secret (`token`, `secret`, `passw`, `passphrase`, `credential`, `csrf`, `xsrf`, `nonce`, `session`, `sessid`, `authoriz`, `apikey`, `cookie`, `privatekey`, `signature`, `jwt`, after `-`, `_`, `.` and `:` are taken out). Used by the drafter's validator and the publisher's `check_manifest`; the loader has the same words (`SECRET_ATTR` in `loader/src/11-dom.js`, kept equal by a test). Tests: `tests/test_extract_attributes.py` |
 | `webmcp_forge_schema/approval_text.py` | `approval_text_errors` (#105): every `{{placeholder}}` of a tool's `approval.summary` and every name in `approval.terms` is an input of the tool. Used by the drafter's validator and the publisher's `check_manifest`. Tests: `tests/test_approval_text.py` |
 | `webmcp_forge_schema/patterns.py` | `risky_pattern(source)` ("nested", "choice", "deep", "unreadable" or `None`: does an input pattern's shape risk freezing the visitor's page, #229), `risky_patterns(input_schema)` (each one where the loader would run it) and `REASONS`. Used by the publisher; the loader's `riskyPattern` is the same rule |
 | `webmcp_forge_schema/rescan.py` | `rescan_errors`, `site_map_sha256`, `same_origin_url`, `KINDS`, `WRITE_KINDS`, `URL_KINDS`: the check of a draft's `rescan_requests` (#56), shared by the drafter's validator, `webmcp-forge-scan --rescan` and `webmcp-forge-explore --rescan` (#375) |
@@ -548,6 +549,15 @@ placeholders), shown as `name: value` lines. One of the two is needed; no other 
 checks the shape; `webmcp_forge_schema/approval_text.py` (`approval_text_errors`) checks that each placeholder and term is
 a property of the tool's `input_schema`, and that no `{{` or `}}` is left that is not a placeholder (`Book {{dish_id.`) (the drafter's validator and `webmcp-forge-publish` run it). The loader fills the
 values from the agent's input; see "The Allow? box in plain words" in `loader-tests/README.md`.
+
+An `extract` step of a `dom_simulation` tool may name `attributes` (optional, #735) to read with the text of each
+shown element. Example: a motorbike shop's model cards show only the name, but the compare call needs the id:
+`{"op": "extract", "selector": "a.model-card", "attributes": ["data-id"]}` answers
+`{"selector": "a.model-card", "items": [{"text": "Ridge 500", "data-id": "6384"}, ...]}` (an extract without
+`attributes` still answers `texts`). The schema allows 1 to 5 different names, each a lower-case `data-*` name or
+`href`, and only on an `extract` step. A name that says it may hold a secret (`data-csrf-token`, `data-session-id`)
+is refused by `webmcp_forge_schema/extract_attributes.py` (the drafter's validator and `webmcp-forge-publish`) and by the
+loader; see "Extract with named attributes" in `loader-tests/README.md`.
 
 `output_schema` (optional, an object, #678) is the shape of the data an `api_call` tool answers, for example
 `{"type": ["object", "null"], "properties": {"rating": {"type": ["number", "null"]}}}`. The drafter writes it by

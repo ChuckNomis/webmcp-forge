@@ -2,7 +2,7 @@
 (() => {
   "use strict";
   const LOG = "[webmcp-forge]";
-  const LOADER_VERSION = "1.0.0";
+  const LOADER_VERSION = "1.1.0";
 
   const ownFetch = window.fetch.bind(window);
   const OwnRequest = window.Request;
@@ -1733,18 +1733,50 @@
     }
   }
 
-  function readExtract(selector) {
+  const EXTRACT_ATTR = /^(?:href|data-[a-z0-9][a-z0-9_.:-]{0,58})$/;
+  const SECRET_ATTR = /token|secret|passw|passphrase|credential|csrf|xsrf|nonce|session|sessid|authoriz|apikey|cookie|privatekey|signature|jwt/;
+  const MAX_EXTRACT_ATTRS = 5;
+  const MAX_ATTR_CHARS = 500;
+  function attributesProblem(names) {
+    if (!Array.isArray(names) || names.length === 0 || names.length > MAX_EXTRACT_ATTRS || new Set(names).size !== names.length) {
+      return `may name 1 to ${MAX_EXTRACT_ATTRS} different attributes`;
+    }
+    for (const name of names) {
+      if (typeof name !== "string" || !EXTRACT_ATTR.test(name)) return `may not read the attribute ${ownStringify(name)}: only data-* and href are read`;
+      if (SECRET_ATTR.test(name.replace(/[-_.:]/g, ""))) return `may not read the attribute ${name}: its name says it may hold a secret`;
+    }
+    return null;
+  }
+  function readAttribute(el, name) {
+    const raw = attr(el, name);
+    if (raw === null) return null;
+    if (name === "href") {
+      let url;
+      try { url = new URL(raw, document.baseURI); } catch { return null; }   // where the link really goes (a <base> counts)
+      return url.origin === location.origin && !url.username && !url.password && url.href.length <= MAX_ATTR_CHARS ? url.href : null;
+    }
+    return visible(raw).slice(0, MAX_ATTR_CHARS);
+  }
+
+  function readExtract(selector, attributes) {
     const texts = [];
+    const items = attributes ? [] : undefined;
+    let found = false;
     let truncated = false;
     let total = 0;
     for (const el of queryAll(document, selector)) {
       if (hiding(el)) continue;                                    // what a person cannot see is not read
       const text = visible(String(el.innerText ?? el.textContent ?? "")).replace(/\s+/g, " ").trim().slice(0, MAX_EXTRACT_TEXT);
-      if (texts.length >= MAX_EXTRACT || total + text.length > MAX_RESULT_CHARS) { truncated = true; break; }
+      const item = attributes ? { text } : undefined;
+      let size = text.length;
+      for (const name of attributes ?? []) { item[name] = readAttribute(el, name); size += item[name]?.length ?? 0; }
+      if (texts.length >= MAX_EXTRACT || total + size > MAX_RESULT_CHARS) { truncated = true; break; }
       texts.push(text);
-      total += text.length;
+      items?.push(item);
+      total += size;
+      if (size > 0) found = true;
     }
-    return { texts, truncated };
+    return { texts, items, found, truncated };
   }
 
   function planStep(label, s, value, manifest, settling = false, pick = keepSelector) {
@@ -1765,6 +1797,10 @@
       if (trim(target.pathname) !== trim(location.pathname)) return `${label} is not supported yet: open that page first`;
     } else if (typeof s.selector !== "string" || s.selector.length === 0 || s.selector.length > 1000) {
       return `${label} needs a selector`;
+    }
+    if (s.op === "extract" && s.attributes !== undefined) {
+      const bad = attributesProblem(s.attributes);
+      if (bad) return `${label} ${bad}`;
     }
     return null;
   }
@@ -1893,19 +1929,20 @@
           }
         } else if (p.s.op === "extract") {
           const deadline = Date.now() + WAIT_FOR_MS;
-          let got = readExtract(pick(document, p.s.selector));
-          while (!drawn && !gaveUp && !got.texts.some(Boolean) && Date.now() < deadline) {
+          let got = readExtract(pick(document, p.s.selector), p.s.attributes);
+          while (!drawn && !gaveUp && !got.found && Date.now() < deadline) {
             const halt = stopped();
             if (halt) throw new StepStop(halt);
             await sleep(100);
-            got = readExtract(pick(document, p.s.selector));
+            got = readExtract(pick(document, p.s.selector), p.s.attributes);
           }
           const halt = stopped();                                  // text that came during the last sleep must not hide a cancel or a timeout
           if (halt) throw new StepStop(halt);
-          if (got.texts.some(Boolean)) drawn = true;
+          if (got.found) drawn = true;
           else if (!drawn) gaveUp = true;                          // one full wait is enough: later empty extracts do not wait again, so the call stays inside its time limit
           firstExtract ??= p;
-          extracted.push(got.truncated ? { selector: p.s.selector, texts: got.texts, truncated: true } : { selector: p.s.selector, texts: got.texts });
+          const entry = got.items ? { selector: p.s.selector, items: got.items } : { selector: p.s.selector, texts: got.texts };
+          extracted.push(got.truncated ? { ...entry, truncated: true } : entry);
         }
       } catch (error) {
         if (error instanceof StepStop) return { ok: false, error: error.message };
@@ -1935,18 +1972,21 @@
     if (steps.length > MAX_STEPS) return { ok: false, error: `a DOM tool may have at most ${MAX_STEPS} steps` };
     const given = isObject(input) ? input : ownCreate(null);
     const notes = [];
+    const labelOf = (s, i) => `step ${i + 1} (${s?.op}${typeof s?.selector === "string" ? " " + s.selector.slice(0, 60) : ""})`;
+    for (let i = 0; i < steps.length; i++) {
+      const bad = stepProblem(steps[i], i, labelOf(steps[i], i), given);
+      if (bad) return { ok: false, error: bad, step: i + 1 };
+    }
     for (let i = 0; i < steps.length; i++) {
       const s = steps[i];
-      const label = `step ${i + 1} (${s?.op}${typeof s?.selector === "string" ? " " + s.selector.slice(0, 60) : ""})`;
-      const bad = stepProblem(s, i, label, given);
-      if (bad) return { ok: false, error: bad, step: i + 1 };
+      const label = labelOf(s, i);
       if (s.op === "navigate") continue;
       const value = s.op === "fill" || s.op === "select" ? fill(s.value, given) : undefined;
       if ((s.op === "fill" || s.op === "select") && (value === undefined || value === null)) continue;
       try {
         if (s.op === "wait_for" || s.op === "extract") {
           const selector = pick(document, s.selector);
-          const ready = s.op === "extract" ? readExtract(selector).texts.some(Boolean) : queryAll(document, selector).some((el) => el.getClientRects().length > 0);
+          const ready = s.op === "extract" ? readExtract(selector, s.attributes).found : queryAll(document, selector).some((el) => el.getClientRects().length > 0);
           if (!ready) notes.push(`${label} shows nothing yet (the page may still be drawing)`);
         } else planStep(label, s, value, manifest, false, pick);     // the same look as a run; nothing is clicked, opened or filled
       } catch (error) {

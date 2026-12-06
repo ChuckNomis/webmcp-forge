@@ -30,6 +30,7 @@ from .forms import _WHOLE_PLACEHOLDER, _form_for
 from .routes import route_errors
 from .steps import _OPS_FOR_KIND, _walk_recorded
 from webmcp_forge_schema.approval_text import approval_text_errors
+from webmcp_forge_schema.extract_attributes import secret_attribute_errors
 
 from .text import _name_tool_errors, _schema_texts, input_and_text_errors, placeholder_errors
 
@@ -111,6 +112,7 @@ def validate_scan_result(result: dict[str, Any], site_map: dict[str, Any], *, wh
             errors += _read_design_errors(name, tool, ev, c.read_designs)
         errors += placeholder_errors(tool, props)
         errors += approval_text_errors(tool)          # #105: the plain words of the Allow? box
+        errors += secret_attribute_errors(tool)       # #735: an extract never reads a secret-like attribute
         errors += approval_errors(c, tool, ev, props)
         errors += route_errors(c, tool)
         errors += input_and_text_errors(tool, props)

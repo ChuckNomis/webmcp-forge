@@ -392,7 +392,10 @@ DOM_RULES = """
   (delete, clear history, order, pay): those still need a consequential tool or a skip saying why.
 - dom_simulation steps: click, open, fill, select, wait_for and extract need a selector; fill and select
   also need a value; navigate needs a url on a page route from list_pages, with each {id} part
-  written as a {{placeholder}} or a real value.
+  written as a {{placeholder}} or a real value. An extract step may also name `attributes` (1 to 5)
+  to return with the text of each element: a data-* attribute the scan saw (data-id, data-title) or
+  href. Use it when another tool needs a value that the page does not show, such as an item's id.
+  Never name an attribute that may hold a secret (token, csrf, nonce, session, api key).
 - A search tool (a dom_simulation that types or picks a search term) must return the results: after the
   last fill or select, click the search button if the page has one; when the results show on the same
   page, also wait_for the result list and extract it (only selectors the scan saw). A tool that only types

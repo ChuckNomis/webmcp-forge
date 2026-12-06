@@ -14,6 +14,7 @@ from webmcp_forge_schema import Kind, validate_doc
 from webmcp_forge_schema.sites import is_clean_origin, same_site
 from webmcp_forge_schema.approval import approval_level
 from webmcp_forge_schema.approval_text import approval_text_errors
+from webmcp_forge_schema.extract_attributes import secret_attribute_errors
 from webmcp_forge_schema.patterns import REASONS, risky_patterns
 from webmcp_forge_schema.rescan import site_map_sha256
 
@@ -90,7 +91,7 @@ def check_manifest(manifest: Any, *, expected_site_id: str | None = None, allow_
     errors = _schema_errors("manifest", manifest)
     if not errors:  # the approval check reads the tools, so it needs them well-formed
         errors += approval_errors(manifest) + allowlist_errors(manifest) + pattern_errors(manifest)
-        errors += [e for tool in manifest.get("tools", []) for e in approval_text_errors(tool)]   # #105
+        errors += [e for tool in manifest.get("tools", []) for e in approval_text_errors(tool) + secret_attribute_errors(tool)]   # #105, #735
     id_errors = _site_id_errors("the manifest's", manifest.get("site_id"))
     errors += id_errors
     if expected_site_id is not None and not id_errors and manifest.get("site_id") != expected_site_id:   # a bad id is said once

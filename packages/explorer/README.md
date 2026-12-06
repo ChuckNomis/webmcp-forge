@@ -2122,7 +2122,7 @@ Limits: this is a net, not a proof. A plain GET with no risk word and no recorde
 (some sites change state on a GET), so use a local demo site or one with a permission file. Only `dom_simulation` tools
 get the review-note lines; the check of each tool (below) also calls plain GET `api_call` tools. The explorer's guard is not used; the fake identity gives only the ID number and the phone above. Code:
 `src/webmcp_forge_explorer/replay.py` (`replay_draft`, `replay_tool`, `sample_input`, `concrete_route`) and
-`replay_cli.py` (and `replay_repair.py` for `--repair`, below); tests: `tests/test_replay_browser.py` (also: a tool on a `never_touch` page is never opened, and requests and redirect hops to such a path are blocked, #483) and `tests/test_replay_cli.py` (also: the permission file's `never_touch` paths reach the replay) `tests/test_replay_beacon.py` (which hosts are the page's pings, #464, and which requests the scan saw only on page loads, #543, also when one step record is a proven ping, #551), `tests/test_replay_read_posts.py` (which POSTs are reads, the inputs from the recorded JSON bodies, #484), `tests/test_replay_sample_identity.py` (the sample ID number and phone, #619) and `tests/test_replay_never_touch.py` (which tools are kept out before any page opens: any page, a placeholder, a request path, a sister host; and the hash of the checked manifest, #485). Exit 0 done, 2 bad input or no permission.
+`replay_cli.py` (and `replay_repair.py` for `--repair`, below); tests: `tests/test_replay_browser.py` (also: a tool on a `never_touch` page is never opened, and requests and redirect hops to such a path are blocked, #483) and `tests/test_replay_cli.py` (also: the permission file's `never_touch` paths reach the replay) `tests/test_replay_beacon.py` (which hosts are the page's pings, #464, and which requests the scan saw only on page loads, #543, also when one step record is a proven ping, #551), `tests/test_replay_read_posts.py` (which POSTs are reads, the inputs from the recorded JSON bodies, #484, and from form bodies on a body-entry path, #749), `tests/test_replay_sample_identity.py` (the sample ID number and phone, #619) and `tests/test_replay_never_touch.py` (which tools are kept out before any page opens: any page, a placeholder, a request path, a sister host; and the hash of the checked manifest, #485). Exit 0 done, 2 bad input or no permission.
 The agent does not read these lines; they are a step after the agent. The manifest it replays never has `preview` (#319):
 a draft that carries the field (a hand edit) would give the replay no tools, so `replay_manifest` drops it (`tests/test_replay_cli.py`).
 
@@ -2181,8 +2181,15 @@ Every tool of the draft gets one entry, in the order of the tools (`replay_draft
 - **A POST the permission file lists as a read** (#484, `plain_read`): an `api_call` POST whose exact path is in
   the file's `read_posts` (`is_read_post`: on the site or a sister host such as `api-m.`, the query ignored), not
   consequential, no approval, no login pass, is checked like a plain GET. Example: Springfield's
-  `filter_city_events` (`POST /api/EventLobby/he/search` on `api-m`). An entry that names a body field (#712) never makes
-  a tool a plain read (the check does not build the tool's body), so such a tool is `not checked`. The replay's route
+  `filter_city_events` (`POST /api/EventLobby/he/search` on `api-m`). An entry that names a body field (#712) makes a tool a
+  plain read only when the tool's body is `"encoding": "form"` and fixes that field to that value (#749): the check builds
+  the form body the loader sends (a `null` value left out, in the body and the `query`, as the loader does), with every
+  input as a probe value longer than every entry value, so a field an input can fill (`"{{action}}"`, `"hb_{{x}}"`)
+  never matches; the tool's `query` and a csrf `field` go in too, so a second field a server may read as the same name
+  (`ACTION`, `?action=`) stops it. A fixed number that JavaScript may write in another way (`1e-7`, past 2^53) never
+  matches either. Example: `{"action": "hb_compare", "ids": "{{ids}}"}` with
+  the entry `{"action": "hb_compare"}` is checked like a GET; `{"action": "add_item_to_cart", ...}` and a JSON body are
+  `not checked`. The replay's route
   does read the body of each request a page sends (`refused(..., ctype)`): a DOM tool whose page sends the named body
   passes, and the other action to the same path is refused as the tool's write (`tests/test_replay_browser.py`). A
   redirect hop is checked without its body. The route lets that one POST go, after the
@@ -2195,8 +2202,11 @@ Every tool of the draft gets one entry, in the order of the tools (`replay_draft
   and a recorded `{"city": "haifa", "kind": "event"}` give `{"city": "haifa"}`; a body with another fixed value is
   another call, and a body that is not JSON (or cut at 2000 characters) gives no input. A listed POST with no body
   takes its inputs from the query only, and only from recorded calls that had no body either. One input in the query
-  (`"2"`) and the body (`2`) is one value (compared as the loader writes it: `true`, `null`, `2` for `2.0`). Not
-  read: a form-encoded body (that tool stays `not checked` for lack of inputs). The only proof that the
+  (`"2"`) and the body (`2`) is one value (compared as the loader writes it: `true`, `null`, `2` for `2.0`). For a
+  form tool (#749) the inputs come from the scan's form samples (`action=hb_compare&ids=5104`, the scanner writes an
+  urlencoded and a multipart body this way), read against the tool's body the same way (a `null` field of the body and a `null` or empty `query` value are not needed, as the loader leaves them out; a form tool with no body
+  reads the query only, as before); a sample of 2000 characters
+  (it may be cut), one with a field twice, or a value the scanner hid (`REDACTED`, `<file>`) gives no input. The only proof that the
   POST changes nothing is the owner's list.
 - **A safe DOM tool** gets its preflight and replay lines as before, and a second replay on another new
   page load (`dom_check`). Example: a button whose id changes on each load (`#b2`, then `#b3`, #364)

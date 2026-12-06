@@ -91,7 +91,8 @@ def same_data_hints(tools: list[dict[str, Any]], evidence: dict[str, Any], site_
             mine, what = values[name], "values of its saved answer are"
             theirs = {k: v for k, v in values.items()
                       if len(v) >= len(mine) and _required(by_name[k]) <= _required(tool)}
-        elif is_dom_read(tool):
+        elif is_dom_read(tool) and not any(st.get("attributes") for st in tool["action"]["steps"]):
+            # #735: attribute values (an id) are not in the saved step text, so the words can not show the data is the same
             ids = (evidence.get(name) or {}).get("step_ids") or []
             mine = set().union(*(_words(steps[i].get("value") or "") for i in ids if i in steps))
             theirs, what = {k: v for k, v in words.items() if _required(by_name[k]) <= 1}, "words it read are"

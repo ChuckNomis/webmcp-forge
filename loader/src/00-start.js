@@ -8,7 +8,7 @@
   const LOG = "[webmcp-forge]";
   // The version of this file (#40). `webmcp-forge-publish export` names the runtime webmcp-forge-loader.v<version>.js, so raise
   // it for every change a site gets: a browser cache then never mixes two versions under one name.
-  const LOADER_VERSION = "1.0.0";
+  const LOADER_VERSION = "1.1.0";
 
   // #128: our own copies of what the person's yes and the requests depend on, taken before anything else, so a script
   // that runs after us (window.confirm = () => true, a wrapped fetch or JSON.stringify) does not reach our tools.
