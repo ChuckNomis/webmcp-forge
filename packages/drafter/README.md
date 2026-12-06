@@ -842,8 +842,10 @@ code: search_jobs_by_category_and_region: region enum set from the form's option
 Example: you use Claude Code and have no API key. Give it the skill `skills/webmcp-forge/SKILL.md` (copy the folder
 `skills/webmcp-forge/` into `~/.claude/skills/`, or into `.claude/skills/` of a project; for Codex, into
 `~/.agents/skills/`) and ask: "make my site at
-http://localhost:3000 agent-ready". The agent runs these commands; it is the model, so no key and no model call of
-this repo are needed:
+http://localhost:3000 agent-ready". The skill first asks you two questions: who writes the draft (the agent itself,
+the default, or a model you name with your key, which runs `webmcp-forge-draft --provider P --model M`), and whether
+to run the explorer (`webmcp-forge-explore`, which always needs a model with a key). In agent mode the agent runs
+these commands; it is the model, so no key and no model call of this repo are needed:
 
 ```bash
 uv run webmcp-forge-draft prompt out/my-site/site-map.json                    # 1. the instructions and the answer's JSON Schema
