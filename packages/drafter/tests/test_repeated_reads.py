@@ -32,6 +32,15 @@ def test_other_steps_stay_and_a_read_after_a_click_is_not_a_repeat():
         assert repr(doc) == before
 
 
+def test_a_read_of_other_attributes_is_not_a_repeat():
+    # #735: the same cards read again with their ids give the ids, which the first read did not
+    with_ids = {"op": "extract", "selector": "a.card", "attributes": ["data-id"]}
+    steps = [_x("a.card"), with_ids, with_ids]
+    doc = _doc(steps)
+    join_repeated_reads(doc)
+    assert doc["manifest"]["tools"][0]["action"]["steps"] == steps[:2]
+
+
 def _dom_tool(name, extracts):
     from webmcp_forge_schema import EXAMPLES_DIR
     import json

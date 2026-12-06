@@ -246,9 +246,18 @@
               "op": { "enum": ["navigate", "fill", "select", "click", "open", "wait_for", "extract"] },
               "selector": { "type": "string", "description": "A CSS selector. Each ' >>> ' goes into the open shadow root of what the part before it found (#560): 'promo-widget >>> input[name=coupon]'." },
               "value": { "type": "string" },
-              "url": { "type": "string" }
+              "url": { "type": "string" },
+              "attributes": {
+                "type": "array", "minItems": 1, "maxItems": 5, "uniqueItems": true,
+                "items": { "type": "string", "pattern": "^(?:href|data-[a-z0-9][a-z0-9_.:-]{0,58})$" },
+                "description": "Only on an extract step (#735): attributes returned with the text of each shown element, as items [{text, <name>: value}]. A data-* attribute, or href (given only for a link on the page's own origin). A name that looks like it holds a secret (token, csrf, session, ...) is refused by the publish check and the loader."
+              }
             },
             "allOf": [
+              {
+                "if": { "properties": { "op": { "not": { "const": "extract" } } } },
+                "then": { "not": { "required": ["attributes"] } }
+              },
               {
                 "if": { "properties": { "op": { "enum": ["click", "open", "fill", "select", "wait_for", "extract"] } } },
                 "then": { "required": ["selector"] }

@@ -189,10 +189,14 @@ class DomStep(_Model):
     selector: str | None = None
     value: str | None = None
     url: str | None = None
+    # #735: only on an extract step; data-* or href, 1 to 5 (manifest.schema.json has the full rule)
+    attributes: list[str] | None = None
 
     @model_validator(mode="after")
     def _fields_of_op(self) -> DomStep:
         """Same rule as manifest.schema.json: each op needs its own fields."""
+        if self.attributes is not None and self.op != "extract":
+            raise ValueError("only an extract step reads attributes")
         needs = {"navigate": ("url",), "fill": ("selector", "value"), "select": ("selector", "value"),
                  "click": ("selector",), "open": ("selector",), "wait_for": ("selector",), "extract": ("selector",)}[self.op]
         missing = [f for f in needs if getattr(self, f) is None]

@@ -664,6 +664,8 @@ code: get_policies: 12 repeated extract steps joined: one extract returns every 
 - `repeated_reads.py`, `join_repeated_reads(doc)`: in each `dom_simulation` tool, an `extract` step is dropped when an
   earlier `extract` has the same selector and only reads (`extract`, `wait_for`) are between them. A click, fill,
   select, open or navigate between them keeps the second read: the page can show more text after it ("load more").
+- A read of the same selector that names other `attributes` (#735) is not a repeat: `a.card` and then `a.card` with
+  `"attributes": ["data-id"]` both stay, because the second gives the ids the first did not.
 - Only exact repeats. A read inside another read (`div.terms-body strong` after `div.terms-body`) stays: a child
   selector can give useful parts, such as the title of each card.
 - It runs in `agent._with_scan`, which builds the draft for every check of the validator and for the saved file, in
@@ -2408,6 +2410,15 @@ name (or `scan-result:`). An empty list means every claim traces back to the sit
   payment stops, check steps, recorded step selectors, one example result, linked selects) runs only
   when the site map has `flows` or `steps`. A scanner's map is checked exactly as before: a stable
   `button#search1000` after a `{{name}}` fill is fine there.
+- **An extract never reads a secret-like attribute (#735).** An `extract` step may name `attributes` (a `data-*`
+  name or `href`, 1 to 5; the schema's rule, and `DomStep` in `models.py` allows them only on `extract`) so the
+  agent gets a value the page does not show, such as a model's `data-id`. A name that says it may hold a secret
+  (`data-csrf-token`, `data-session-id`, `data-api-key`) is refused: `<tool>: step 1 reads the attribute
+  data-csrf-token, whose name says it may hold a secret; read another attribute or remove it`
+  (`secret_attribute_errors` in `webmcp_forge_schema/extract_attributes.py`; `webmcp-forge-publish` and the loader refuse the
+  same names). The prompt tells the model when to use `attributes` and which names never to read. A DOM read with
+  `attributes` gets no "same data" hint for the merge (`same_data.py`): the values it reads (an id) are not in the
+  saved step text, so an API answer with the same words may still lack them.
 - **A search returns its results (#616).** Example: stagehall run1's `search_performance_by_name` was one
   `fill` of the home page search box. It typed the name and returned nothing, so the agent learned
   nothing. Now a `dom_simulation` whose name or description starts with `search`, `find` or `look up`

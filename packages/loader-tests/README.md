@@ -570,10 +570,29 @@ box, a spam trap, a disabled button, dangerous links and forms, and 150 list ite
 | `test_a_click_that_goes_to_an_allowlisted_origin_is_allowed` | `endpoint_allowlist` |
 | `test_wait_for_waits_until_the_element_appears`, `test_wait_for_gives_up_after_the_wait`, `test_wait_for_does_not_count_an_element_that_is_not_shown` | `wait_for` |
 | `test_extract_returns_the_text_of_every_match_tidied`, `test_extract_stops_at_a_hundred_matches`, `test_extract_leaves_out_what_a_person_cannot_see`, `test_one_long_text_is_cut` | `extract` |
+| `test_extract_returns_the_named_attributes_of_each_shown_card`, `test_extract_refuses_an_attribute_that_may_hold_a_secret_before_any_step_runs`, `test_a_card_with_only_an_id_and_no_text_is_found`, `test_an_href_is_not_given_with_a_login_too_long_or_off_the_site_by_its_base` | Extract with named attributes (#735), see below |
 | `test_extract_that_finds_nothing_is_not_ok`, `test_extract_waits_for_a_page_that_draws_itself_late`, `test_one_extract_with_text_makes_the_call_ok_and_later_empty_ones_do_not_wait`, `test_a_second_empty_extract_does_not_wait_again`, `test_empty_extracts_fail_even_in_a_tool_that_also_clicks`, `test_a_click_waits_as_long_as_wait_for_not_just_the_field_wait`, `test_preflight_notes_an_extract_that_shows_nothing_yet_but_stays_ok`, `test_preflight_notes_an_extract_of_a_shown_but_empty_container` | Slow pages (#330): an `extract` waits up to `waitForMs` for text; a call whose extracts are all empty answers `ok: false` ("found nothing to read"); `click` and `open` wait `waitForMs`, `fill` and `select` keep `fieldWaitMs`; preflight only notes it |
 | `test_a_consequential_dom_tool_lists_its_steps_when_it_asks`, `test_declining_the_dialog_touches_nothing`, `test_a_step_that_can_never_work_is_found_before_the_person_is_asked` | Approval |
 | `test_an_already_cancelled_call_touches_nothing`, `test_a_call_cancelled_while_the_dialog_is_open_does_nothing`, `test_a_call_cancelled_during_a_wait_stops`, `test_the_whole_call_has_one_time_limit` | Cancel and time limit |
 | `test_more_than_fifty_steps_are_refused`, `test_an_unknown_step_is_refused_before_anything_happens`, `test_a_failing_step_says_how_far_the_run_got` | Limits and error reporting |
+
+**Extract with named attributes (#735).** On a motorbike shop the agent needs a model's id (`data-id="6384"`) to compare
+two models, and the card shows only "Ridge 500". An `extract` step with `"attributes": ["data-id", "data-title"]`
+answers one item for each shown element, `{"text": "Ridge 500", "data-id": "6384", "data-title": "Ridge 500"}`, in place
+of `texts` (`readExtract` in `loader/src/11-dom.js`). The rules:
+
+- Only a lower-case `data-*` name or `href`, 1 to 5 different names; else the call is refused before any step runs,
+  and the preflight says so too (it checks the names of every step, also after the first click).
+- A name that says it may hold a secret (`SECRET_ATTR`: `token`, `secret`, `passw`, `passphrase`, `credential`, `csrf`, `xsrf`, `nonce`,
+  `session`, `sessid`, `authoriz`, `apikey`, `cookie`, `privatekey`, `signature`, `jwt`, after `-`, `_`, `.`
+  and `:` are taken out) is refused before any step runs (`data-author` and `data-key` are read). The publish
+  check refuses the same names (`webmcp_forge_schema/extract_attributes.py`; a test keeps the two lists equal).
+- An element a person cannot see is not read, as for `texts`. A missing attribute is `null`. An element with no
+  text but with a value (an icon card with a `data-id`) counts as found: the step does not wait for text or fail.
+- `href` is given as a full address (read against `document.baseURI`, so a `<base>` counts) only when the link stays
+  on the page's own origin, has no `user:password@` and is 500 characters or shorter; else it is `null`.
+- A value loses its hidden characters and is cut at 500 characters. The values count toward the result limit,
+  and they get the same secret scrub and the same untrusted marks as every site text.
 
 `tests/test_shared_browser.py` checks the test setup itself: `loader_browser` is the
 workspace-wide `playwright_browser` (skipped when that conftest is not loaded), and the scanner's
@@ -982,7 +1001,7 @@ tell it from a real review, so it does not try. It does three things that need n
    | `api_call` | `{ok, status, data}` | `{ok, status, source, untrusted, data}` (`data` is the same) |
    | `bridge_call` result | `{ok, data}` | `{ok, source, untrusted, data}` (`data` is the same) |
    | `bridge_call` that threw | `{ok: false, error, message}` | `{ok: false, error: "bridge method failed", source, untrusted, data: "<the message>"}` |
-   | `dom_simulation` with `extract` | `{ok, steps, extracted: [{selector, texts}]}` | `{ok, steps, source, untrusted, data: [{selector, texts}]}` |
+   | `dom_simulation` with `extract` | `{ok, steps, extracted: [{selector, texts}]}` | `{ok, steps, source, untrusted, data: [{selector, texts}]}` (with `attributes`, #735: `[{selector, items: [{text, <name>: value}]}]`) |
 
    An answer with no `data` holds no site text and is left as it was: a refusal by the loader itself
    (`cancelled`, `rate_limited`, `input is not valid`), a form, a DOM tool with no `extract`, a bridge
