@@ -190,7 +190,7 @@ def _card(tool: dict[str, Any]) -> str:
 def render_html(run: dict[str, Any]) -> str:
     c = run["counts"]
     opts = run["options"]
-    flags = ", ".join(f"{k}" for k in ("allow_writes", "watch", "step") if opts.get(k)) or "none"
+    flags = ", ".join(f"{k}" for k in ("allow_writes", "no_approval", "watch", "step") if opts.get(k)) or "none"
     head = [f"<h1>webmcp-forge-try: {_e(run['site_id'])}</h1>",
             f"<p>{_e(run['site'])} &middot; {_e(run['started'])} &middot; <b>{c['ok']} of {c['planned']} answered ok</b>"
             + (f", <b>{c['failed']} failed</b>" if c["failed"] else "") + "</p>",

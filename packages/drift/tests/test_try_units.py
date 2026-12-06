@@ -406,6 +406,13 @@ def args(files, *more):
     return [SITE_ID, "--manifest", str(manifest), "--plan", str(plan_file), "--site", SITE, "--out", str(tmp / "out"), *more]
 
 
+@pytest.mark.parametrize("more, approve", [([], True), (["--no-approval"], False)])
+def test_no_approval_reaches_the_policy(files, more, approve):
+    """--no-approval: the "Allow?" box gets no, also with --allow-writes (a job check of a case that is not dry)."""
+    parsed = try_cli._parser().parse_args(args(files, "--allow-writes", *more))
+    assert try_cli._policy(parsed, SITE)[0].approve is approve
+
+
 def test_dry_run_prints_the_plan_and_opens_nothing(files, capsys, monkeypatch):
     monkeypatch.setattr(try_cli, "launched_browser", lambda **kw: pytest.fail("a dry run must not start a browser"))
 
@@ -656,3 +663,26 @@ def test_a_body_entry_reads_the_body_and_a_hop_without_one_is_refused():
     assert p.check("POST", url, "action=add_item_to_cart", form) is True
     assert p.check("POST", url) is True   # a redirect hop: no body
     assert all("writes are off" in line for line in p.refused) and len(p.refused) == 2
+
+
+PLAIN_BOX = 'An AI agent wants to: Send a lead for "Dana".\n  name: "Dana"\n\nTechnical: send_lead (POST /api/lead)\n  name: "Dana"\n\nAllow?'
+OLD_BOX = "An AI agent wants to run send_lead (POST /api/lead):\n\n  name: Dana\n\nAllow?"
+HARD_BOX = PLAIN_BOX.replace("\n\nTechnical", "\n\nThis looks hard to undo: pay.\n\nTechnical")
+
+
+@pytest.mark.parametrize("kind, message, site, more, yes", [
+    ("confirm", PLAIN_BOX, "http://localhost:8090", {}, True),                    # #726: with an approval sentence
+    ("confirm", OLD_BOX, "http://localhost:8090", {}, True),                      # without one
+    ("confirm", PLAIN_BOX, "http://localhost:8090", {"approve": False}, False),   # --no-approval
+    ("confirm", PLAIN_BOX, "http://localhost:8090", {"allow_writes": False}, False),
+    ("confirm", HARD_BOX, "https://shop.example", {}, False),                     # a real site: never "hard to undo"
+    ("confirm", PLAIN_BOX, "https://shop.example", {}, True),
+    ("alert", PLAIN_BOX, "http://localhost:8090", {}, False),                     # the site's own boxes
+    ("prompt", PLAIN_BOX, "http://localhost:8090", {}, False),
+    ("confirm", "An AI agent wants to: reset your saved data?", "http://localhost:8090", {}, False),
+    ("confirm", "An AI agent wants toaster settings.\n\nAllow?", "http://localhost:8090", {}, False),
+])
+def test_only_the_loaders_allow_box_gets_yes(kind, message, site, more, yes):
+    from webmcp_forge_drift.try_run import says_yes
+
+    assert says_yes(policy(site=site, **{"allow_writes": True, **more}), kind, message) is yes

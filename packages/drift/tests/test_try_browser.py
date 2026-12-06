@@ -8,6 +8,7 @@ from __future__ import annotations
 
 import contextlib
 import json
+import re
 import struct
 
 import pytest
@@ -59,9 +60,9 @@ def shop(site: Site) -> Site:
     return site
 
 
-def run_plan(browser, site: Site, entries_json, tmp_path, *, allow_writes=False, live=None, tools=TOOLS, steps=None, read_posts=()):
+def run_plan(browser, site: Site, entries_json, tmp_path, *, allow_writes=False, live=None, tools=TOOLS, steps=None, read_posts=(), **policy):
     data = json.dumps(manifest_of(site.url, tools)).encode("utf-8")
-    policy = WritePolicy(site_url=site.url, allow_writes=allow_writes, read_posts=read_posts)
+    policy = WritePolicy(site_url=site.url, allow_writes=allow_writes, read_posts=read_posts, **policy)
     live = live or Live()
     session = start_session(browser, site_id=SITE_ID, site_url=site.url, manifest=Loaded("m", data), loader=load_loader(None),
                             policy=policy, live=live, video_dir=tmp_path / "video")
@@ -108,6 +109,31 @@ def test_with_allow_writes_a_write_goes_but_a_contact_write_never_does(drift_bro
     assert cards[0].status == "ok" and cards[0].refused == []
     assert cards[1].status == "error" and "contact" in cards[1].refused[0]
     assert [path for _method, path in shop.writes()] == ["/api/note"]
+
+
+LEAD = post_tool("send_lead", "/api/lead", consequential=True, properties={"name": {"type": "string"}},
+                 approval={"summary": "Send a lead for {{name}}."})
+
+
+def test_the_allow_box_in_plain_words_gets_yes_and_the_send_to_a_closed_path_is_still_refused(drift_browser, shop, tmp_path):
+    """#726 made the box start "An AI agent wants to: Send a lead ..."; try must still say yes to it (a dry form job)."""
+    shop.api["/api/lead"] = (200, "application/json", '{"sent": true}')
+    entry = [{"tool": "send_lead", "page": "/", "args": {"name": "Test"}}]
+    card = run_plan(drift_browser, shop, entry, tmp_path, allow_writes=True, tools=[LEAD],
+                    allow_paths=(re.compile("^/api/note$"),))[0]
+
+    assert "not run" not in card.answer
+    assert card.refused and "not in --allow-write-path" in card.refused[0]
+    assert shop.writes() == []
+
+
+def test_with_no_approval_the_box_gets_no_even_with_allow_writes(drift_browser, shop, tmp_path):
+    shop.api["/api/lead"] = (200, "application/json", '{"sent": true}')
+    entry = [{"tool": "send_lead", "page": "/", "args": {"name": "Test"}}]
+    card = run_plan(drift_browser, shop, entry, tmp_path, allow_writes=True, tools=[LEAD], approve=False)[0]
+
+    assert card.status == "error" and "not run" in card.answer and card.requests == []
+    assert shop.writes() == []
 
 
 def test_a_read_post_goes_without_allow_writes_and_every_other_write_is_still_refused(drift_browser, shop, tmp_path):
