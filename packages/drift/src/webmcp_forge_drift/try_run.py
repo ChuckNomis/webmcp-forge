@@ -37,7 +37,7 @@ PAGE_JS = Path(__file__).with_name("try_page.js").read_text("utf-8")
 # shows its mobile layout, and a tool recorded at 1366 may touch elements that are hidden there. Not imported: drift stays small.
 VIEWPORT = {"width": 1366, "height": 900}
 CALL_TIMEOUT_MS = 60_000
-CONFIRM_START = "An AI agent wants to run"       # the loader's "Allow?" box (a consequential tool), see webmcp-forge-loader.js
+CONFIRM_START = "An AI agent wants to"       # the loader's "Allow?" box: "... to run <tool>" or "...: <approval sentence>" (#726)
 HARD_TO_UNDO = "This looks hard to undo"     # the loader's own warning (a delete, a pay button): declined on a real site
 MAX_REQUESTS = 200
 MAX_ANSWER_CHARS = 20_000            # the full answer in the report
@@ -310,8 +310,9 @@ class TrySession(Session):
         self.beacons.extend(self.blocked[before:])
 
     def _dismiss(self, dialog: Any) -> None:
-        """The loader's "Allow?" for a tool in the plan is answered yes, but only with --allow-writes, and on a real site not when the loader itself warns "hard to undo"; any other box is dismissed."""
-        if dialog.message.startswith(CONFIRM_START) and self.policy.allow_writes and (self.policy.local or HARD_TO_UNDO not in dialog.message):
+        """The loader's "Allow?" for a tool in the plan is answered yes, but only with --allow-writes and not with --no-approval, and on a real site not when the loader itself warns "hard to undo"; any other box is dismissed."""
+        if (dialog.message.startswith(CONFIRM_START) and self.policy.allow_writes and self.policy.approve
+                and (self.policy.local or HARD_TO_UNDO not in dialog.message)):
             self.dialogs.append("allowed by the plan: " + dialog.message.split("\n")[0][:160])
             try:
                 dialog.accept()

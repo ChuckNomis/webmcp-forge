@@ -1,7 +1,7 @@
 """The `webmcp-forge-try` command line: run the tools of a plan through the real loader, and show what they did.
 
     webmcp-forge-try <site_id> --manifest PATH_OR_URL --plan PLAN.json [--site URL] [--permission FILE] [--loader PATH_OR_URL]
-               [--out DIR] [--allow-writes] [--allow-write-path REGEX] [--dry-run] [--watch] [--slow-ms N] [--step] [--trace snapshots|full|off]
+               [--out DIR] [--allow-writes] [--allow-write-path REGEX] [--no-approval] [--dry-run] [--watch] [--slow-ms N] [--step] [--trace snapshots|full|off]
 
 It writes `report.html`, `try.json`, `shots/`, `video/` and `trace.zip` under `--out` (default
 `out/try/<site_id>/<timestamp>/`). Exit codes: 0 every planned tool answered ok, 1 a tool failed, 2 bad input (a bad
@@ -45,6 +45,8 @@ def _parser() -> argparse.ArgumentParser:
                    help="let tools write to the site's own host (never to checkout, contact, account, sign-up, newsletter, payment or chat places)")
     p.add_argument("--allow-write-path", action="append", default=[], metavar="REGEX",
                    help="with --allow-writes: write only to a path that matches this pattern (repeat for more), for example '^/cart/'")
+    p.add_argument("--no-approval", action="store_true",
+                   help="say no to every \"Allow?\" box of the loader, also with --allow-writes (a tool that asks first then never runs)")
     p.add_argument("--dry-run", action="store_true", help="print what would run and open nothing")
     p.add_argument("--watch", action="store_true", help="open a visible, slowed-down Chromium with a panel and red boxes")
     p.add_argument("--slow-ms", type=int, default=500, help="with --watch: the pause between the parts of each tool (default 500)")
@@ -78,7 +80,7 @@ def _policy(args: argparse.Namespace, site: str) -> tuple[WritePolicy, dict | No
         raise InputError(f"--allow-write-path is not a valid pattern: {error}") from None
     if args.allow_write_path and not args.allow_writes:
         raise InputError("--allow-write-path only makes sense with --allow-writes")
-    return WritePolicy(site_url=site, allow_writes=args.allow_writes, never_touch=tuple((record or {}).get("never_touch", ())),
+    return WritePolicy(site_url=site, allow_writes=args.allow_writes, approve=not args.no_approval, never_touch=tuple((record or {}).get("never_touch", ())),
                        allow_paths=allow, read_posts=tuple((record or {}).get("read_posts", ()))), record
 
 
@@ -161,7 +163,7 @@ def _run(args: argparse.Namespace) -> int:
     run = build_run(site_id=site_id, site_url=site, manifest_source=manifest_loaded.source, manifest_sha256=manifest_loaded.sha256,
                     loader_source=loader.source, loader_sha256=loader.sha256, cards=cards, started=started, finished=datetime.now(),
                     trace=(trace.as_posix() if trace.is_file() else None), videos=videos, plan_issues=issues,
-                    options={"allow_writes": args.allow_writes, "allow_write_path": args.allow_write_path, "watch": args.watch,
+                    options={"allow_writes": args.allow_writes, "allow_write_path": args.allow_write_path, "no_approval": args.no_approval, "watch": args.watch,
                              "step": args.step, "slow_ms": args.slow_ms, "plan": str(args.plan),
                              "preview": manifest.get("preview") is True})
     page, data = write_run(run, folder)

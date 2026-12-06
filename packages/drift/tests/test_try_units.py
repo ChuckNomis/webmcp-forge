@@ -406,6 +406,13 @@ def args(files, *more):
     return [SITE_ID, "--manifest", str(manifest), "--plan", str(plan_file), "--site", SITE, "--out", str(tmp / "out"), *more]
 
 
+@pytest.mark.parametrize("more, approve", [([], True), (["--no-approval"], False)])
+def test_no_approval_reaches_the_policy(files, more, approve):
+    """--no-approval: the "Allow?" box gets no, also with --allow-writes (a job check of a case that is not dry)."""
+    parsed = try_cli._parser().parse_args(args(files, "--allow-writes", *more))
+    assert try_cli._policy(parsed, SITE)[0].approve is approve
+
+
 def test_dry_run_prints_the_plan_and_opens_nothing(files, capsys, monkeypatch):
     monkeypatch.setattr(try_cli, "launched_browser", lambda **kw: pytest.fail("a dry run must not start a browser"))
 

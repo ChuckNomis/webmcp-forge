@@ -57,6 +57,7 @@ def _path(url: str) -> str:
 class WritePolicy:
     site_url: str
     allow_writes: bool = False
+    approve: bool = True                                    # with allow_writes: say yes to the loader's "Allow?" (--no-approval: no)
     never_touch: tuple[str, ...] = ()
     allow_paths: tuple[re.Pattern, ...] = ()
     read_posts: tuple[str | dict, ...] = ()                # POSTs the site record names as reads (#386, #712)
