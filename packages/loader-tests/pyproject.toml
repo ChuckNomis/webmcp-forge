@@ -4,7 +4,7 @@ version = "0.1.0"
 description = "Browser tests for loader/webmcp-forge-loader.js"
 requires-python = ">=3.14"
 license = "Apache-2.0"
-dependencies = ["playwright>=1.49", "webmcp-forge-schema", "webmcp-forge-publish", "webmcp-forge-drift"]
+dependencies = ["playwright>=1.66.0", "webmcp-forge-schema", "webmcp-forge-publish", "webmcp-forge-drift"]
 
 [tool.uv.sources]
 webmcp-forge-schema = { workspace = true }

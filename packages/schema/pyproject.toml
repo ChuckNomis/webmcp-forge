@@ -3,7 +3,7 @@ name = "webmcp-forge-schema"
 version = "0.1.0"
 requires-python = ">=3.14"
 license = "Apache-2.0"
-dependencies = ["jsonschema>=4.23", "referencing>=0.35", "publicsuffixlist>=1.0"]
+dependencies = ["jsonschema>=4.23", "referencing>=0.35", "publicsuffixlist>=1.1.2.20261209"]
 
 [build-system]
 requires = ["hatchling"]

@@ -4,7 +4,7 @@ version = "0.1.0"
 requires-python = ">=3.14"
 license = "Apache-2.0"
 dependencies = [
-  "langchain>=1.0",
+  "langchain>=1.6.0",
   "langchain-aws",
   "boto3",
   "pydantic>=2.9",

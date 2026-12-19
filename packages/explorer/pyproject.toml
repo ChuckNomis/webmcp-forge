@@ -4,7 +4,7 @@ version = "0.1.0"
 requires-python = ">=3.14"
 license = "Apache-2.0"
 dependencies = [
-  "playwright>=1.49",
+  "playwright>=1.66.0",
   "webmcp-forge-scanner",
   "webmcp-forge-schema",
   "webmcp-forge-drafter",
