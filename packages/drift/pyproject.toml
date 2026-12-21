@@ -5,7 +5,7 @@ description = "Two commands on the real loader: webmcp-forge-drift check (calls 
 requires-python = ">=3.14"
 license = "Apache-2.0"
 # Small on purpose: no AI, no scanner, no publisher.
-dependencies = ["webmcp-forge-schema", "playwright>=1.49"]
+dependencies = ["webmcp-forge-schema", "playwright>=1.66.0"]
 
 [project.scripts]
 webmcp-forge-drift = "webmcp_forge_drift.cli:main"
