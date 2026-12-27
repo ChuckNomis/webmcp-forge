@@ -5,6 +5,7 @@ from fakes import ScriptedChatModel
 from webmcp_forge_drafter.prompts import (API_RULES, AUTH_RULES, CORE_RULES, DOM_RULES, EDITOR_SECTION, FORM_RULES,
                                     OTHER_UNIT_FLOWS_SECTION, SECTIONS, SHOP_RULES, SYSTEM_PROMPT, UNIT_PROMPT,
                                     UNIT_SECTION, unit_prompt, unit_sections)
+from webmcp_forge_drafter.repair import HINTS
 from webmcp_forge_drafter.site_index import SiteIndex
 from webmcp_forge_drafter.unit_flow import run_units_agent, unit_details
 from webmcp_forge_schema.units import Unit, build_units
@@ -124,3 +125,7 @@ def test_a_unit_that_is_not_a_flow_still_gets_the_flow_rules_that_hold_for_every
     other = unit_prompt({"scan": {}, "flows": [{"id": "fl1"}]}, {"api"})
     for words in ("at least as strict as the design", "stopped_at_payment", "stopped_before_send"):
         assert words in other
+
+
+def test_the_api_rules_say_how_to_pick_output_fields():
+    assert '"fields": {"show_id": "id"' in API_RULES and "output" in HINTS

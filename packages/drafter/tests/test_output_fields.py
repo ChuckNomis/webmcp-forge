@@ -1,0 +1,170 @@
+"""#4: code reads the saved shape and the saved sample of an answer through a tool's `output`."""
+import json
+import re
+
+import pytest
+
+from webmcp_forge_schema import EXAMPLES_DIR
+from webmcp_forge_drafter.output_fields import kept_sample, picked_shape, shape_at
+from webmcp_forge_drafter.validate import validate_scan_result
+from webmcp_forge_drafter.validate.output import SECRET_KEY_ENDS, SECRET_KEYS, output_errors
+
+ITEM = {"type": "object", "properties": {
+    "id": {"type": "integer"}, "title": {"type": "string"},
+    "venue": {"type": "object", "properties": {"id": {"type": "integer"}}}}}
+SHAPE = {"type": "object", "properties": {"data": {"type": "object", "properties": {
+    "shows": {"type": "array", "items": ITEM}}}}}
+OUTPUT = {"from": "data.shows", "fields": {"show_id": "id"}}
+ACTION = {"type": "api_call", "output": OUTPUT}
+
+
+def test_shape_at_follows_a_path():
+    assert shape_at(SHAPE, "data.shows.0.venue.id") == {"type": "integer"}
+    assert shape_at(SHAPE, "data.shows.id") is None      # a list needs an index
+    assert shape_at(SHAPE, "data.gone") is None
+
+
+def test_shape_at_reads_each_alternative():
+    either = {"anyOf": [{"type": "null"}, {"type": "object", "properties": {"id": {"type": "string"}}}]}
+    assert shape_at(either, "id") == {"type": "string"}
+
+
+def test_picked_shape_has_the_new_names():
+    assert picked_shape(SHAPE, OUTPUT) == {"type": "array", "items": {
+        "type": "object", "properties": {"show_id": {"type": "integer"}}}}
+    assert picked_shape(ITEM, {"fields": {"venue_id": "venue.id", "gone": "gone"}}) == {
+        "type": "object", "properties": {"venue_id": {"type": "integer"}}}
+
+
+def test_picked_shape_reads_a_list_that_can_be_null():
+    shape = {"type": "object", "properties": {"shows": {"anyOf": [{"type": "null"}, {"type": "array", "items": ITEM}]}}}
+    assert picked_shape(shape, {"from": "shows", "fields": {"show_id": "id"}})["type"] == "array"
+
+
+@pytest.mark.parametrize("source", ["data.gone", "data.shows.0.title"])
+def test_picked_shape_needs_a_list_of_objects_or_an_object(source):
+    assert picked_shape(SHAPE, {"from": source, "fields": {"x": "id"}}) is None
+
+
+FULL = '{"data": {"shows": [{"id": 4100, "venue": {"id": 77}}, {"id": 4200, "venue": {"id": 88}}]}}'
+
+
+@pytest.mark.parametrize("sample", [FULL, FULL[:-3], FULL[:-12]])
+def test_a_cut_sample_keeps_only_the_picked_place(sample):
+    """The same key at two places: venue.id is not the show_id."""
+    assert json.loads(kept_sample(sample, ACTION)) == [{"show_id": 4100}, {"show_id": 4200}]
+
+
+def test_a_half_value_of_a_cut_sample_is_not_kept():
+    assert json.loads(kept_sample('{"data": {"shows": [{"id": 4100}, {"id": 42', ACTION)) == [{"show_id": 4100}, {}]
+    text = '{"data": {"shows": [{"id": "a, ]} \\" b"}, {"id": "cut he'
+    assert json.loads(kept_sample(text, ACTION)) == [{"show_id": 'a, ]} " b'}, {}]
+
+
+def test_a_sample_that_can_not_be_read():
+    assert kept_sample("not json", ACTION) == "" and kept_sample("", ACTION) == ""
+    assert kept_sample('{"other": 1}', ACTION) == ""
+    assert kept_sample("not json", {"type": "api_call"}) == "not json"     # no output: as saved
+
+
+# ---- the validator's rules ----
+
+
+def _errors(fields, source="data.shows", shapes=(SHAPE,), is_read=True):
+    output = {"fields": fields, **({"from": source} if source else {})}
+    return output_errors("X", {"type": "api_call", "output": output}, list(shapes), is_read)
+
+
+def test_good_output_has_no_error():
+    assert _errors({"show_id": "id", "venue_id": "venue.id"}) == []
+    assert output_errors("X", {"type": "api_call"}, [], False) == []        # no output, nothing to check
+
+
+def test_only_a_read_tool_has_output():
+    [error] = _errors({"show_id": "id"}, is_read=False)
+    assert error.startswith("X: only a read tool can have output")
+
+
+def test_output_needs_a_saved_answer():
+    [error] = _errors({"show_id": "id"}, shapes=())
+    assert error.startswith("X: output needs a saved JSON answer")
+
+
+@pytest.mark.parametrize("source", ["data.gone", "data.shows.0.title"])
+def test_from_must_be_a_list_or_an_object_of_the_saved_answer(source):
+    [error] = _errors({"show_id": "id"}, source)
+    assert error.startswith(f"X: output.from {source} is not a list or an object in the saved answer")
+
+
+def test_the_answer_itself_must_be_a_list_or_an_object_without_from():
+    [error] = _errors({"show_id": "id"}, None, shapes=({"type": "string"},))
+    assert error.startswith("X: the saved answer itself is not a list or an object")
+
+
+def test_a_field_must_be_in_the_saved_answer():
+    [error] = _errors({"show_id": "id", "price": "cost"})
+    assert error.startswith("X: output field price (cost) is not in the saved answer") and "40 keys" not in error
+
+
+@pytest.mark.parametrize("item, path", [
+    ({"type": "object", "properties": {"id": {}}, "more_properties": 3}, "cost"),
+    ({"type": "object", "properties": {"id": {}, "deep": {"type": "object", "summarized": True}}}, "deep.cost")])
+def test_the_error_says_when_the_saved_shape_was_shortened(item, path):
+    [error] = _errors({"price": path}, "shows", shapes=({"type": "object", "properties": {
+        "shows": {"type": "array", "items": item}}},))
+    assert "the saved shape keeps 40 keys and 6 levels" in error
+
+
+def test_a_path_does_not_go_through_a_list():
+    item = {"type": "object", "properties": {"dates": {"type": "array", "items": {
+        "type": "object", "properties": {"day": {"type": "string"}}}}}}
+    [error] = _errors({"d": "dates.day"}, None, shapes=(item,))
+    assert error.startswith("X: output field d (dates.day) goes through a list")
+    assert _errors({"d": "dates.0.day", "dates": "dates"}, None, shapes=(item,)) == []
+
+
+def test_a_field_of_one_of_two_shapes_is_enough():
+    other = {"type": "object", "properties": {"error": {"type": "string"}}}
+    assert _errors({"show_id": "id"}, shapes=(other, SHAPE)) == []
+
+
+@pytest.mark.parametrize("key", ["api_key", "password", "sessionid", "set-cookie", "jwt", "access_token"])
+def test_a_secret_is_never_a_field(key):
+    item = {"type": "object", "properties": {key: {"type": "string"}, "id": {}}}
+    [error] = _errors({"code": key}, None, shapes=(item,))
+    assert error == f"X: output field code ({key}) looks like a secret: leave it out"
+    if re.fullmatch("[a-z_]+", key):       # the loader would hide a value under such a new name
+        assert _errors({key: "id"}, None, shapes=(item,)) == [f"X: output field {key} (id) looks like a secret: leave it out"]
+
+
+def test_a_page_token_and_a_list_of_sessions_are_no_secret():
+    item = {"type": "object", "properties": {"next_token": {}, "sessions": {}, "session": {}}}
+    assert _errors({"next_token": "next_token", "sessions": "sessions", "session": "session"}, None, shapes=(item,)) == []
+
+
+def test_the_secret_keys_are_the_loaders():
+    loader = (EXAMPLES_DIR.parents[2] / "loader" / "src" / "05-secrets.js").read_text("utf-8")
+    keys = re.search(r"const SECRET_KEYS = new Set\(\[(.*?)\]\)", loader, re.S)[1]
+    ends = re.search(r"const SECRET_KEY_ENDS = \[(.*?)\]", loader, re.S)[1]
+    assert set(re.findall(r'"(\w+)"', keys)) == SECRET_KEYS and set(re.findall(r'"(\w+)"', ends)) == set(SECRET_KEY_ENDS)
+
+
+def test_the_validator_checks_the_output_of_a_draft(example_result, site_map):
+    tools = {t["name"]: t for t in example_result["manifest"]["tools"]}
+    room = next(r for r in site_map["requests"] if r["path_template"] == "/api/room/{id}")
+    room["inferred_schema"]["response"] = {"type": "object", "properties": {"roomPrice": {"type": "integer"}}}
+    tools["get_room"]["action"]["output"] = {"fields": {"price": "no_such_field"}}
+    tools["create_booking"]["action"]["output"] = {"fields": {"booking_id": "bookingid"}}
+    errors = validate_scan_result(example_result, site_map)
+    assert any(e.startswith("get_room: output field price (no_such_field)") for e in errors)
+    assert any(e.startswith("create_booking: only a read tool can have output") for e in errors)
+    tools["get_room"]["action"]["output"] = {"fields": {"price": "roomPrice"}}
+    del tools["create_booking"]["action"]["output"]
+    assert validate_scan_result(example_result, site_map) == []
+
+
+def test_a_post_that_the_owner_lists_as_a_read_may_have_output(example_result, site_map):
+    tool = next(t for t in example_result["manifest"]["tools"] if t["name"] == "create_booking")
+    tool["action"]["output"] = {"fields": {"booking_id": "bookingid"}}
+    site_map["scan"]["read_posts"] = [tool["action"]["request"]["path"]]
+    assert not [e for e in validate_scan_result(example_result, site_map) if "only a read tool" in e]

@@ -26,6 +26,7 @@ from urllib.parse import parse_qs, unquote, urlsplit
 from webmcp_forge_schema.sites import split_target
 from webmcp_forge_schema.units import request_families
 
+from .output_fields import kept_sample
 from .validate import CODE_NOTE
 from .validate.api import _answer_leaves, recorded_requests
 
@@ -106,13 +107,13 @@ def _leaves(sample: str):
 def _answer_keys(tool: dict[str, Any], site_map: dict[str, Any], families: dict[str, str]
                  ) -> tuple[dict[str, set[str]], dict[str, int]]:
     """({value: the plain keys it has}, {key: its place in the answers}) of a GET api_call tool's saved answers,
-    leaving out the values each answer's own URL holds."""
+    leaving out the values each answer's own URL holds. Only what the tool returns counts, under its new name (#4)."""
     by_value: dict[str, set[str]] = defaultdict(set)
     order: dict[str, int] = {}
     for r, captured in _recorded(tool["action"]["request"], site_map, families):
         _, path, query = _parts(r["url"])
         own = set(path.split("/")) | {v for vs in query.values() for v in vs} | set(captured.values())
-        for key, value in _leaves(r.get("response_sample") or ""):
+        for key, value in _leaves(kept_sample(r.get("response_sample") or "", tool["action"])):
             if isinstance(value, (str, int)) and not isinstance(value, bool) and _KEY.fullmatch(key):
                 text = str(value)
                 if len(text) >= 2 and text not in own:

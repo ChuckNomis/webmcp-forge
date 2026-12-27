@@ -73,3 +73,30 @@ def test_a_write_is_not_checked(example_result, site_map):
 def test_the_prompt_asks_for_it():
     assert "seatsSold >= seatsSoldLimit" in SYSTEM_PROMPT
     assert "not items of the list" in SYSTEM_PROMPT
+
+
+def _with_output(site_map, example_result, fields, description=None):
+    tool = next(t for t in example_result["manifest"]["tools"] if t["name"] == "search_rooms")
+    tool["action"]["output"] = {"from": "result.show", "fields": fields}
+    return _errors(site_map, example_result, TICKETSHOP, description)
+
+
+def test_with_output_the_description_names_the_new_name(example_result, site_map):
+    """#4: the agent sees only the new names."""
+    fields = {"tickets_sold": "seatsSold"}
+    [error] = _with_output(site_map, example_result, fields, "Sold out when seatsSold >= seatsSoldLimit.")
+    assert "status or count fields (tickets_sold)" in error
+    assert _with_output(site_map, example_result, fields, "tickets_sold is the number of sold tickets.") == []
+
+
+def test_output_does_not_drop_every_status_field(example_result, site_map):
+    [error] = _with_output(site_map, example_result, {"name": "eventName"})
+    assert error == ("search_rooms: its answer has status or count fields (seatsSold, seatsSoldLimit); "
+                     "add one to output.fields")
+
+
+def test_a_status_field_inside_a_picked_object_counts(example_result, site_map):
+    tool = next(t for t in example_result["manifest"]["tools"] if t["name"] == "search_rooms")
+    tool["action"]["output"] = {"fields": {"seats": "seats"}}
+    sample = '{"seats": {"remaining": 4}}'
+    assert _errors(site_map, example_result, sample, "remaining is the number of free seats.") == []

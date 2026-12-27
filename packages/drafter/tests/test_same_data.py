@@ -348,3 +348,10 @@ def test_the_merge_must_drop_one_of_two_tools_for_one_form():
         "join_waitlist and prepare_waitlist fill the same fields of the same form; drop join_waitlist, kept prepare_waitlist"]
     for gone, kept in (("join_waitlist", "prepare_waitlist"), ("prepare_waitlist", "join_waitlist")):
         assert merge_errors(MergeEdits(drop=[{"tool": gone, "reason": "the same form", "kept": kept}]), joined, SITE) == []
+
+
+def test_a_field_that_a_read_drops_is_not_data_that_it_returns():
+    """#4: get_show that picks one field can not take the place of the price read."""
+    tools, evidence = _tools()
+    tools[1]["action"]["output"] = {"from": "item", "fields": {"show_id": "id"}}
+    assert "get_show_seat_price" not in same_data_hints(tools, evidence, _site_map())

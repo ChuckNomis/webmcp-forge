@@ -26,6 +26,7 @@ from typing import Any
 
 from webmcp_forge_schema.units import request_families
 
+from .output_fields import kept_sample
 from .validate.api import _answer_leaves, _cut_leaves, recorded_requests
 from .validate.common import _same_element
 from .validate.forms import _WHOLE_PLACEHOLDER, _choice_values
@@ -77,8 +78,8 @@ def is_dom_read(tool: dict[str, Any]) -> bool:
 
 def _answers(tool: dict[str, Any], site_map: dict[str, Any], families: dict[str, str]) -> set[str]:
     """The values of the saved answers of the tool's own recorded requests (#662: recorded_requests, with its fixed
-    query values)."""
-    return set().union(*(_values(r.get("response_sample") or "")
+    query values), only the fields the tool returns (#4)."""
+    return set().union(*(_values(kept_sample(r.get("response_sample") or "", tool["action"]))
                          for r in recorded_requests(tool["action"]["request"], site_map, families, exact_call=True)))
 
 

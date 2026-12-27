@@ -163,6 +163,14 @@ API_RULES = """
   /checkout or /reservation/{{roomid}}), never anything else: no full URLs, no guessed routes.
   Write each {id}-style part of the route as a {{placeholder}} naming a required input (the route
   /reservation/{id} becomes /reservation/{{roomid}}).
+- output: a read tool with a JSON answer returns only the fields that you pick. Without output the agent gets
+  the site's whole answer, with internal names and HTML. Example:
+  "output": {"from": "data.shows", "fields": {"show_id": "id", "name": "title", "date": "schedule.date"}}
+  from is the path to the list (or the one object); leave it out when the answer itself is that. Each entry of
+  fields is a clear new name in snake_case, and the path from the item. Use only keys of the answer's
+  inferred_schema, and prefer keys that are in its `required` (each item has them). Keep every id that another
+  tool takes, and every status or count field (sold, stock, capacity), and use the new names in the
+  description. Leave out image files, internal codes and layout text. A write tool has no output.
 - One request, one tool: two api_call tools with the same method and path and the same fixed query
   and body values are refused, also when their inputs differ. Paths that differ only in a part a page
   names (one content page, one event, one profile) are one tool with that part as an input, never one

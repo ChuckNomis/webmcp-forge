@@ -265,7 +265,8 @@ items (`get_show_history` next to `list_past_shows`): both stay. The model decid
   host (the site's host for a plain path, so another company's server never counts), and its fixed query values
   (`mode=a` is not `mode=b`). A request its evidence cites for another reason does not count. An answer cut at
   2000 characters counts too: its texts are read back from their JSON escapes (an escaped Hebrew letter becomes that letter)
-  and its whole numbers are read too (object values and list items). A DOM read (only `extract` and `wait_for` steps) has the words of the texts the
+  and its whole numbers are read too (object values and list items). Of a tool with `output` (#4) only the picked
+  fields count: data that it drops can not replace another read. A DOM read (only `extract` and `wait_for` steps) has the words of the texts the
   explorer read in the steps its evidence cites (`step_ids`).
 - A read gets a hint for the api_call read that holds the most of its values (or words), the first one in the draft
   on a tie, when that is at least 60% of them and at least 3, and only a read that can take its place: for an
@@ -748,7 +749,8 @@ itemid: "Ticket shop show ID, as a number. Use the eventId from list_events or t
   URLs of that route (`4100`, `4200`). A value is read from the URL where it fits the tool's path, compared decoded
   on both sides (`/%D7%90/{{id}}` fits `/א/12`). It looks for the same values in the saved answers (`response_sample`) of
   the draft's GET `api_call` tools, also in an answer cut at 2000 characters (each key with its text or whole
-  number, in answer order), and names the tool and the key that hold them.
+  number, in answer order), and names the tool and the key that hold them. Of a tool with `output` (#4) only the
+  picked fields count, under their new names ("Use the show_id from list_events"), because the agent sees no others.
 - An answer is never the source of a value its own URL holds: `get_show`'s answer holds its own id, and
   `/products/12.json` holds `12`.
 - The (tool, key) pairs that hold the most values win, one key per tool (the key met first in that tool's answers on
@@ -770,6 +772,39 @@ itemid: "Ticket shop show ID, as a number. Use the eventId from list_events or t
   and values after the 2000-character cut, are not compared.
 
 Tests: `tests/test_id_sources.py`.
+
+## Output fields: the tool returns only what is useful (#4)
+
+Example: a list of shows has `id`, `title`, `img` and `internal_code`. The model writes
+`"output": {"from": "data.shows", "fields": {"show_id": "id", "name": "title"}}` in the `api_call`, and the loader
+returns only `show_id` and `name` (`schema/README.md` and `loader-tests/README.md`, "Output fields").
+
+`output_fields.py` reads what the scan saved through that `output`:
+
+- `shape_at(shape, path)`: the saved shape (`inferred_schema.response`) at a path. A list needs an index.
+- `picked_shape(shape, output)`: the shape of the answer that the tool returns. `output_schemas.py` writes it.
+- `kept_sample(sample, action)`: the saved sample as the tool returns it. `id_sources.py` and `same_data.py` read it.
+  A sample that was cut at 2000 characters keeps its complete values: code closes the open brackets and drops the
+  last half value. So `venue.id` is never taken for the show's `id`.
+
+The prompt (`API_RULES`) tells the model to keep every id that another tool takes and every status or count field.
+The validator (`output_errors` in `validate/output.py`) refuses an `output` when:
+
+- the tool is not a read: a GET, or a POST that the owner lists in `read_posts`;
+- the scan saved no JSON answer of this call;
+- `from` is not a list or an object with known keys in the saved shape;
+- a field is not in the saved shape, or its path goes through a list without an index. The saved shape keeps 40 keys
+  for each object and 6 levels, so a field after that can not be picked: the message says so;
+- a new name or a key of a path looks like a secret (`api_key`, `password`). `SECRET_KEYS` is the loader's list, and a
+  test keeps the two the same. `next_token` (paging) and `sessions` are not secrets.
+
+It reads the shape, not the sample, because a sample stops at 2000 characters. The rule about status fields (#613) reads
+the new names: `tickets_sold` must be in the description, and an `output` that drops every such field is refused.
+
+Limit: two inputs of one tool can have the same picked fields. The replay compares the whole answers then
+(`explorer/README.md`).
+
+Tests: `tests/test_output_fields.py`, `tests/test_status_fields.py`.
 
 ## The shape of an answer: written by code (#678)
 
@@ -800,6 +835,7 @@ tool:      "output_schema": {"type": ["object", "null"], "properties": {"rating"
 - Limits: a value of another type than the scan saw (a text where it saw a number) does not fit. The recorded
   requests are matched by method, server, route and fixed query, not by body: tools that share one POST route (a
   GraphQL endpoint) all get the `anyOf` of every shape seen there. That fits each of their answers, but says less.
+- A tool with `output` (#4, "Output fields") gets the shape of its picked fields, under their new names.
 - Code owns the field: every other `output_schema` is removed (a tool with no such answer, a tool that is not an
   `api_call`, or one the model wrote). The model's answer types (`models.py`) have no such field.
 - It runs in `cli.py` after `fill_id_sources`, and in `repair.py` after a repair (a repaired tool comes from the

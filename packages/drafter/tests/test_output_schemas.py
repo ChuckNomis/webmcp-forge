@@ -92,3 +92,14 @@ def test_code_owns_the_field():
     [read, write] = _fill(_api("get_menu", "/api/menu") | {"output_schema": stale}, form,
                           requests=[_req("r1", "https://golden.test/api/menu", None)])
     assert "output_schema" not in read and "output_schema" not in write
+
+
+def test_the_picked_fields_give_the_output_schema():
+    """#4: the schema has the new names, and only the fields that the tool returns."""
+    seen = {"type": "object", "properties": {"shows": {"type": "array", "items": {"type": "object", "properties": {
+        "id": {"type": "integer"}, "img": {"type": "string"}}, "required": ["id", "img"]}}}}
+    tool = _api("list_shows", "/api/shows")
+    tool["action"]["output"] = {"from": "shows", "fields": {"show_id": "id"}}
+    [out] = _fill(tool, requests=[_req("r1", "https://golden.test/api/shows", seen)])
+    assert out["output_schema"] == {"type": ["array", "null"], "items": {
+        "type": ["object", "null"], "properties": {"show_id": {"type": ["number", "null"]}}}}
