@@ -306,10 +306,12 @@ def first_step(tool: dict[str, Any]) -> dict[str, Any]:
     return next((st for st in tool["action"].get("steps") or [] if st.get("op") != "extract"), {})
 
 
-def unseen_routes(sel: str, tool: dict[str, Any], site_map: dict[str, Any]) -> tuple[list[str], list[dict[str, Any]]]:
-    """(the literal routes of available_on where the explorer worked and nobody saw `sel`, the steps that recorded it)."""
+def unseen_routes(sel: str, tool: dict[str, Any], site_map: dict[str, Any],
+                  positional: bool = False) -> tuple[list[str], list[dict[str, Any]]]:
+    """(the literal routes of available_on where the explorer worked and nobody saw `sel`, the steps that recorded it).
+    `positional`: also judge a positional selector, by its exact text (_recorded_step_errors refuses a wrong one)."""
     def same(other: str | None) -> bool:
-        return bool(other) and (_same_element(sel, other) or _same_element(other, sel))
+        return bool(other) and (positional and sel == other or _same_element(sel, other) or _same_element(other, sel))
     recorded = [s for s in site_map.get("steps") or [] if same(s.get("css_selector"))]
     if not recorded:
         return [], []

@@ -798,13 +798,13 @@ The validator (`output_errors` in `validate/output.py`) refuses an `output` when
 - a new name or a key of a path looks like a secret (`api_key`, `password`). `SECRET_KEYS` is the loader's list, and a
   test keeps the two the same. `next_token` (paging) and `sessions` are not secrets;
 - a new name has the word `html` (#6): the loader returns plain text;
-- one field is a whole list of objects and the other fields are only page numbers and counts (#6). Example:
+- one field is a whole list of objects that `from` can name, and the other fields are only page numbers and counts (#6). Example:
   `{"shows": "items", "page": "page"}` keeps every field of each show, so the message says to use `"from": "items"`.
   Good: a small answer with clear names. Bad: the tool no longer returns the total. A cursor for the next page, or
   any other fact next to the list, makes the whole list good.
 
 A GET tool with no `output` is not refused. `fill_output_schemas` adds a `code: ` review note that the tool returns the
-whole answer (#6), when the saved answer has fields to pick.
+whole answer (#6), when the saved answer has fields to pick. It writes these notes again after a repair.
 
 It reads the shape, not the sample, because a sample stops at 2000 characters. The rule about status fields (#613) reads
 the new names: `tickets_sold` must be in the description, and an `output` that drops every such field is refused. It
@@ -1202,7 +1202,8 @@ note:          code: prepare_ticket_purchase: available_on /show/{id}, the pages
                form select.quantity was recorded (it had /, where nobody saw it)
 ```
 
-- `recorded_routes` looks at the first step that is not an `extract`, when it is a click, fill or select.
+- `recorded_routes` looks at the first step that is not an `extract`, when it is a click, fill or select. Only the
+  flows that the tool cites count, because another flow can use the same selector on another page.
 - A page is wrong only when the explorer worked there and neither the explorer nor the scanner saw the element
   (`validate/dom.unseen_routes`, also used by the rule for a first click). One good route or a template route in the
   list leaves the tool as it is. The change must add no error, as above.

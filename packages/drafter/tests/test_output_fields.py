@@ -237,3 +237,16 @@ def test_a_list_that_from_can_not_replace_is_good(fields):
 def test_a_new_name_never_says_html():
     [error] = _errors({"title_html": "title"})
     assert error == "X: output field title_html (title): the tool returns plain text, so leave html out of the new name"
+
+
+def test_a_page_object_with_a_cursor_keeps_the_whole_list():
+    shape = {"type": "object", "properties": {"items": {"type": "array", "items": ITEM}, "page": {
+        "type": "object", "properties": {"nextCursor": {"type": "string"}}}}}
+    assert _errors({"shows": "items", "paging": "page"}, None, shapes=(shape,)) == []
+
+
+def test_a_list_inside_each_item_of_a_list_is_good():
+    """`from` can not name it, so the message would ask for something impossible."""
+    group = {"type": "object", "properties": {"items": {"type": "array", "items": ITEM}}}
+    shape = {"type": "object", "properties": {"groups": {"type": "array", "items": group}}}
+    assert _errors({"shows": "items"}, "groups", shapes=(shape,)) == []

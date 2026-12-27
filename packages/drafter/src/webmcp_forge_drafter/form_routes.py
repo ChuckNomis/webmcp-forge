@@ -32,8 +32,8 @@ it listed that cover only native forms of that selector with every field (`full_
 not count, the loader never fills one). Code only takes routes away, never adds one. It is kept only when that error goes and no
 new error comes (the one-tool check), with a `code: ` review note.
 
-A `dom_simulation` tool whose first step was recorded, but on none of the pages it lists, gets the pages where it was
-recorded (#6). The explorer gives a design the page where its flow started: a flow that starts on `/`, opens a show
+A `dom_simulation` tool whose first step was recorded, but on none of the pages it lists, gets the pages where the
+flows it cites recorded it (#6). The explorer gives a design the page where its flow started: a flow that starts on `/`, opens a show
 and picks a quantity there gave `available_on: ["/"]` to a tool that starts with the quantity on `/show/{id}`. A page
 counts as wrong only when the explorer worked there and nobody saw the element (validate/dom.unseen_routes); a
 listed route that is a template, or one good route, leaves the tool as it is.
@@ -92,19 +92,21 @@ def form_routes(tool: dict[str, Any], site_map: dict[str, Any],
     return routes
 
 
-def recorded_routes(tool: dict[str, Any], site_map: dict[str, Any]) -> list[str] | None:
-    """#6: the pages where the first step of a DOM tool was recorded, when it is on no page the tool lists, or None."""
+def recorded_routes(tool: dict[str, Any], ev: dict[str, Any], site_map: dict[str, Any]) -> list[str] | None:
+    """#6: the pages where the flows a DOM tool cites recorded its first step, when it is on no page the tool lists,
+    or None. Only the cited flows: another flow can use the same selector for something else."""
     listed = tool.get("available_on")
     if (tool.get("action") or {}).get("type") != "dom_simulation" or not listed:
         return None
     step = first_step(tool)
     if step.get("op") not in ("click", "fill", "select"):
         return None
-    unseen, recorded = unseen_routes(step["selector"], tool, site_map)
+    unseen, recorded = unseen_routes(step["selector"], tool, site_map, positional=True)
     if unseen != listed:
         return None
+    cited = {sid for f in site_map.get("flows") or [] if f["id"] in (ev.get("flow_ids") or []) for sid in f["steps"]}
     pages = {p["id"]: p["route_template"] for p in site_map["pages"]}
-    return list(dict.fromkeys(pages[s["page_id"]] for s in recorded if s.get("page_id") in pages)) or None
+    return list(dict.fromkeys(pages[s["page_id"]] for s in recorded if s["id"] in cited and s.get("page_id") in pages)) or None
 
 
 NO_FIELD = "has no field"
@@ -146,7 +148,7 @@ def fix_form_routes(doc: dict[str, Any], site_map: dict[str, Any]) -> list[str]:
     notes: list[str] = []
     index = _form_pages(site_map)       # built once per call, not once per tool
     for tool in tools:
-        routes = moved = recorded_routes(tool, site_map)
+        routes = moved = recorded_routes(tool, (doc.get("evidence") or {}).get(tool.get("name")) or {}, site_map)
         if routes is None:
             routes = form_routes(tool, site_map, index)
         if routes is None:

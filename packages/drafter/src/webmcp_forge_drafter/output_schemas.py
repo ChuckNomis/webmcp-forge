@@ -58,9 +58,14 @@ def loose(schema: Any) -> dict[str, Any]:
     return out
 
 
+WHOLE_ANSWER = ": returns the whole answer of the site (it has no output fields)"
+
+
 def fill_output_schemas(doc: dict[str, Any], site_map: dict[str, Any]) -> None:
     """In place: write each api_call tool's `output_schema` from the scan, and remove every other one."""
     families = {rid: family for rid, (family, _) in request_families(site_map).items()}
+    if "review_notes" in doc:   # written again below: a repair can add `output` to a tool that had the note
+        doc["review_notes"] = [n for n in doc["review_notes"] if not (n.startswith(CODE_NOTE) and WHOLE_ANSWER in n)]
     for tool in doc["manifest"]["tools"]:
         tool.pop("output_schema", None)
         if tool["action"]["type"] != "api_call":
@@ -69,8 +74,7 @@ def fill_output_schemas(doc: dict[str, Any], site_map: dict[str, Any]) -> None:
         output = tool["action"].get("output")
         for seen in answer_shapes(tool["action"]["request"], site_map, families):
             if (not output and tool["action"]["request"]["method"] == "GET" and item_shapes(seen, {})
-                    and (note := f"{CODE_NOTE}{tool['name']}: returns the whole answer of the site (it has no output "
-                                 "fields); check that the agent needs all of it") not in doc.setdefault("review_notes", [])):
+                    and (note := f"{CODE_NOTE}{tool['name']}{WHOLE_ANSWER}; check that the agent needs all of it") not in doc.setdefault("review_notes", [])):
                 doc["review_notes"].append(note)     # #6
             if response := picked_shape(seen, output) if output else seen:   # #4: only the fields the tool returns
                 shape = loose(response)

@@ -119,3 +119,7 @@ def test_a_read_that_returns_the_whole_answer_gets_a_note():
     fill_output_schemas(doc, site)
     kept, note = doc["review_notes"]
     assert kept == "kept" and note.startswith("code: get_hall: returns the whole answer of the site")
+
+    doc["manifest"]["tools"][1]["action"]["output"] = {"fields": {"hall_id": "id"}}   # a repair picked the fields
+    fill_output_schemas(doc, site)
+    assert doc["review_notes"] == ["kept"]

@@ -37,16 +37,21 @@ _PAGE_NUMBER_WORDS = {"page", "pages", "limit", "per", "size", "offset", "total"
                       "items", "results", "has", "is", "more"}
 
 
-def _whole_list_errors(name: str, output: dict[str, Any], items: list[dict[str, Any]]) -> list[str]:
+def _whole_list_errors(name: str, output: dict[str, Any], items: list[dict[str, Any]],
+                       shapes: list[dict[str, Any]]) -> list[str]:
     """#6: {"shows": "items", "page": "page"} keeps every field of each show; `from` can pick them."""
     lists = [(new, path) for new, path in output["fields"].items()
              if any("properties" in b for i in items for s in branches(shape_at(i, path)) for b in branches(s.get("items")))]
     if len(lists) != 1:
         return []
     [(new, path)] = lists
-    if any(set(_key_words(p.rsplit(".", 1)[-1])) - _PAGE_NUMBER_WORDS for p in output["fields"].values() if p != path):
-        return []
+    for other in set(output["fields"].values()) - {path}:
+        inner = [b for i in items for b in branches(shape_at(i, other))]   # {"page": {"nextCursor": ...}} is not a number
+        if set(_key_words(other.rsplit(".", 1)[-1])) - _PAGE_NUMBER_WORDS or any("properties" in b or "items" in b for b in inner):
+            return []
     source = f"{output['from']}.{path}" if "from" in output else path
+    if not any(in_list for s in shapes for _, in_list in item_shapes(s, {"from": source})):
+        return []   # a list in each item of a list: `from` can not name it
     return [f"{name}: output field {new} ({path}) is a whole list, so each item keeps all its fields and the site's "
             f'names: use "from": "{source}" and pick the fields of one item (leave the page numbers out, and say in '
             "the description that an empty list means there are no more pages)"]
@@ -84,4 +89,4 @@ def output_errors(name: str, action: dict[str, Any], shapes: list[dict[str, Any]
         else:
             why = "; the saved shape keeps 40 keys and 6 levels, so a field after that can not be picked" if short else ""
             errors.append(f"{where} is not in the saved answer: use a key of its inferred_schema{why}")
-    return errors + _whole_list_errors(name, output, items)
+    return errors + _whole_list_errors(name, output, items, shapes)
