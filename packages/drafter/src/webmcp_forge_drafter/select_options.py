@@ -28,17 +28,25 @@ names the tool, but nobody decided anything in it.
 
 from __future__ import annotations
 
+import json
 import re
 from typing import Any, TypeVar
 
 from pydantic import BaseModel
+from webmcp_forge_schema.templating import path_template
 
 from .site_index import link_field
+from .validate.common import _norm_route
+from .validate.steps import _squash
 from .validate import CODE_NOTE, _OPS_FOR_KIND, _WHOLE_PLACEHOLDER, _allowed_choices, _SelectorIndex, _walk_recorded
 
 # A label that asks for a choice ("*כמות כרטיסים*", "- choose -"), not one that names a value ("- None -", "$0 (free)").
 _HEADING = re.compile(r"\s*\*\D+$|\W*(?:select|choose|בחרו?|בחר/י)\b\D*$", re.IGNORECASE)
-_DATE_OR_TIME = re.compile(r"\d{1,2}[/.-]\d{1,2}[/.-]\d{2,4}|\d{1,2}:\d{2}")  # options that change every day
+_MONTH = (r"(?:(?:jan(?:uary)?|feb(?:ruary)?|mar(?:ch)?|apr(?:il)?|may|june?|july?|aug(?:ust)?|sept?(?:ember)?|oct(?:ober)?|"
+          r"nov(?:ember)?|dec(?:ember)?)|"
+          r"ב?(?:ינואר|פברואר|מרץ|אפריל|מאי|יוני|יולי|אוגוסט|ספטמבר|אוקטובר|נובמבר|דצמבר))")
+# options that change every day: 27/12, 27.12.2030, 21:00, Jan 4, 4 בינואר
+_DATE_OR_TIME = re.compile(rf"\d/\d|\d{{1,4}}[.-]\d{{1,2}}[.-]\d{{1,4}}|\d:\d\d|\b{_MONTH}\.? *\d|\d(?:st|nd|rd|th)? *{_MONTH}\b", re.IGNORECASE)
 _ANY_PLACEHOLDER = re.compile(r"\{\{\s*(\w+)\s*\}\}")
 
 Answer = TypeVar("Answer", bound=BaseModel)
@@ -166,19 +174,21 @@ def _fix_input(name: str, prop: str, schema: dict[str, Any], options: list[str],
             f"removed: {shown}")
 
 
-def _choice_options(tool: dict[str, Any], prop: str, steps_index: _SelectorIndex, page_routes: dict[str, str]) -> list[str]:
+def _choice_options(tool: dict[str, Any], prop: str, steps_index: _SelectorIndex, page_routes: dict[str, str],
+                    exact: set[str]) -> list[str]:
     """The texts of the options `prop` chooses with a click, that every recording on the tool's pages has; [] when it is no
-    such input or a text holds a date or a time."""
+    such input, is also used elsewhere (a navigate URL), or a text holds a date or a time."""
     found: list[list[str]] = []
-    for st, _, recorded, here in _walk_recorded(tool, steps_index, page_routes):
-        match = _WHOLE_PLACEHOLDER.match(str(st.get("value") or ""))
+    uses = sum(m.group(1) == prop for m in _ANY_PLACEHOLDER.finditer(json.dumps(tool["action"]["steps"])))
+    for st, _, recorded, here in _walk_recorded(tool, steps_index, page_routes, exact):
+        match = _WHOLE_PLACEHOLDER.match(str(st.get("value") or "")) if st["op"] == "click" else None
         if match and match.group(1) == prop:
-            if st["op"] != "click":
-                return []
+            uses -= 1
             found += [s["choices"]["labels"] for s in here or recorded
                       if (s.get("choices") or {}).get("selector") == st["selector"]]
-    labels = [t for t in found[0] if all(t in other for other in found)] if found else []
-    return [] if any(_DATE_OR_TIME.search(t) for t in labels) else labels
+    known = [{_squash(t) for t in labels} for labels in found]
+    labels = [t for t in found[0] if all(_squash(t) in other for other in known)] if found else []
+    return [] if uses or any(_DATE_OR_TIME.search(t) for t in labels) else labels
 
 
 def fill_select_options(tools: list[dict[str, Any]], site_map: dict[str, Any]) -> list[str]:
@@ -187,6 +197,7 @@ def fill_select_options(tools: list[dict[str, Any]], site_map: dict[str, Any]) -
     for st in site_map.get("steps") or []:
         steps_index.add_step(st)
     page_routes = {p["id"]: p["route_template"] for p in site_map["pages"]}
+    exact = {_norm_route(r) for p in site_map["pages"] for r in (p["route_template"], path_template(p["url"]))}  # as the validator
     notes: list[str] = []
     for tool in tools:
         action = tool.get("action") or {}
@@ -197,7 +208,7 @@ def fill_select_options(tools: list[dict[str, Any]], site_map: dict[str, Any]) -
             if not isinstance(schema, dict):
                 continue
             if action["type"] == "dom_simulation" and "enum" not in schema and (
-                    texts := _choice_options(tool, prop, steps_index, page_routes)):
+                    texts := _choice_options(tool, prop, steps_index, page_routes, exact)):
                 _fix_input(tool["name"], prop, schema, texts, None, add=True)
                 continue
             if action["type"] == "dom_simulation":
