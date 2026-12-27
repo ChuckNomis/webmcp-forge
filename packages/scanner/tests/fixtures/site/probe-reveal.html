@@ -1,0 +1,38 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <title>Probe reveal</title>
+</head>
+<body>
+  <main>
+    <h1>Book a table</h1>
+    <!-- Typing a name reveals a password field: the form is never clicked after that. -->
+    <form id="book">
+      <label for="guest">Your name</label>
+      <input id="guest" name="guest" type="text">
+      <p class="field-error" hidden></p>
+      <button type="submit">Book now</button>
+    </form>
+  </main>
+  <script>
+    const form = document.getElementById("book");
+    form.guest.addEventListener("input", () => {
+      if (form.querySelector("input[type=password]")) return;
+      const pw = document.createElement("input");
+      pw.type = "password";
+      pw.name = "account_password";
+      form.insertBefore(pw, form.querySelector("button"));
+    });
+    form.addEventListener("submit", (e) => {
+      e.preventDefault();
+      if (form.guest.value.length < 3) {
+        const error = form.querySelector(".field-error");
+        error.textContent = "Name must be at least 3 characters";
+        error.hidden = false;
+      }
+      fetch("/api/book-probe", { method: "POST", body: new URLSearchParams(new FormData(form)) });
+    });
+  </script>
+</body>
+</html>

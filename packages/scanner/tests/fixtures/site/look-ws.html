@@ -1,0 +1,19 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <title>Look with a socket open</title>
+</head>
+<body>
+  <main>
+    <h1>Look with a socket open</h1>
+    <!-- A message on an open socket is not a request the guard can refuse: no look, no press. -->
+    <p>Like <button type="button" data-testid="look-ws-heart"><svg width="16" height="16" aria-hidden="true"><path d="M0 0h16v16z"></path></svg></button></p>
+  </main>
+  <script>
+    const socket = new WebSocket("ws://" + location.host + "/ws");
+    document.querySelector("[data-testid=look-ws-heart]").addEventListener("click", () =>
+      fetch("/api/look/ws-favorites", { method: "POST" }));
+  </script>
+</body>
+</html>

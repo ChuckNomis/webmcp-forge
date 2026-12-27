@@ -1,0 +1,206 @@
+{
+  "kind": "webmcp-forge.scan_result",
+  "schema_version": "2",
+  "status": "draft",
+  "scan": {
+    "site_id": "restful-booker-local",
+    "target_url": "http://localhost:3003/",
+    "started_at": "2026-10-09T10:00:00Z",
+    "finished_at": "2026-10-09T10:00:42Z",
+    "scanner_version": "0.1.0",
+    "limits": {
+      "max_pages": 20,
+      "max_depth": 2,
+      "max_actions_per_page": 10,
+      "allow_mutations": false
+    },
+    "model": "<bedrock model id>",
+    "token_usage": {
+      "input_tokens": 18250,
+      "output_tokens": 2140
+    }
+  },
+  "manifest": {
+    "schema_version": "2",
+    "site_id": "restful-booker-local",
+    "origins": [
+      "http://localhost:3003"
+    ],
+    "endpoint_allowlist": [],
+    "tools": [
+      {
+        "name": "submit_contact_form",
+        "description": "Send a message to the B&B owner by submitting the native contact form. The user is asked to confirm first.",
+        "input_schema": {
+          "type": "object",
+          "properties": {
+            "name": {
+              "type": "string"
+            },
+            "email": {
+              "type": "string",
+              "format": "email"
+            },
+            "phone": {
+              "type": "string"
+            },
+            "subject": {
+              "type": "string"
+            },
+            "description": {
+              "type": "string"
+            }
+          },
+          "required": [
+            "name",
+            "email",
+            "phone",
+            "subject",
+            "description"
+          ],
+          "additionalProperties": false
+        },
+        "annotations": {
+          "readOnlyHint": false
+        },
+        "consequential": true,
+        "action": {
+          "type": "declarative_form",
+          "form_selector": "#contact-form",
+          "fields": {
+            "name": "#name",
+            "email": "#email",
+            "phone": "#phone",
+            "subject": "#subject",
+            "description": "#description"
+          }
+        },
+        "requires_end_user_approval": true
+      },
+      {
+        "name": "check_availability_ui",
+        "description": "Pick check-in and check-out dates on the home page and read the rooms shown as available.",
+        "input_schema": {
+          "type": "object",
+          "properties": {
+            "checkin": {
+              "type": "string",
+              "format": "date"
+            },
+            "checkout": {
+              "type": "string",
+              "format": "date"
+            }
+          },
+          "required": [
+            "checkin",
+            "checkout"
+          ],
+          "additionalProperties": false
+        },
+        "annotations": {
+          "readOnlyHint": true
+        },
+        "consequential": false,
+        "action": {
+          "type": "dom_simulation",
+          "steps": [
+            {
+              "op": "navigate",
+              "url": "/"
+            },
+            {
+              "op": "fill",
+              "selector": "#checkin",
+              "value": "{{checkin}}"
+            },
+            {
+              "op": "fill",
+              "selector": "#checkout",
+              "value": "{{checkout}}"
+            },
+            {
+              "op": "click",
+              "selector": "[data-testid=\"check-availability\"]"
+            },
+            {
+              "op": "wait_for",
+              "selector": "[data-testid=\"room-card\"]"
+            },
+            {
+              "op": "extract",
+              "selector": "[data-testid=\"room-card\"]"
+            }
+          ]
+        }
+      },
+      {
+        "name": "get_cart_summary",
+        "description": "Read the current cart summary from the page-provided bridge.",
+        "input_schema": {
+          "type": "object",
+          "properties": {},
+          "required": [],
+          "additionalProperties": false
+        },
+        "annotations": {
+          "readOnlyHint": true
+        },
+        "consequential": false,
+        "action": {
+          "type": "bridge_call",
+          "method": "getCartSummary",
+          "args": {}
+        }
+      }
+    ]
+  },
+  "evidence": {
+    "submit_contact_form": {
+      "page_ids": [
+        "p1"
+      ],
+      "form_ids": [
+        "f1"
+      ],
+      "action_ids": [],
+      "request_ids": [
+        "r5"
+      ],
+      "tier_reason": "Native form with labelled fields; the page can submit it declaratively.",
+      "confidence": 0.9
+    },
+    "check_availability_ui": {
+      "page_ids": [
+        "p1"
+      ],
+      "form_ids": [],
+      "action_ids": [
+        "a1"
+      ],
+      "request_ids": [
+        "r2"
+      ],
+      "tier_reason": "Result depends on client-side rendering after the button click, so the UI is driven step by step.",
+      "confidence": 0.7
+    },
+    "get_cart_summary": {
+      "page_ids": [
+        "p2"
+      ],
+      "form_ids": [],
+      "action_ids": [],
+      "request_ids": [],
+      "tier_reason": "Page exposes a JS bridge method that returns the data directly (illustrative fixture).",
+      "confidence": 0.6
+    }
+  },
+  "review_notes": [
+    "Fixture covering every non-api tier; get_cart_summary is illustrative and not a real restful-booker feature."
+  ],
+  "skipped": [
+    {"target": "GET /api/room/{id}, GET /api/report/room/{id}", "reason": "api_call tools; this example shows only the other tiers (see scan-result.restful-booker.json)"},
+    {"target": "/api/booking (booking form f2)", "reason": "api_call tool; this example shows only the other tiers"},
+    {"target": "login form f3", "reason": "admin login, not a visitor action"}
+  ]
+}

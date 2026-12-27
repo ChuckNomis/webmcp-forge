@@ -1,0 +1,29 @@
+<!doctype html>
+<html><head><meta charset="utf-8"><title>Order</title></head>
+<body>
+<form id="order-form" onsubmit="return false">
+  <label>Tickets
+    <select class="ticket-quantity">
+      <option value="">Choose</option>
+      <option value="1">1</option>
+      <option value="2">2</option>
+    </select>
+  </label>
+  <button type="button" class="go" disabled>Continue</button>
+  <div id="more" hidden>
+    <input type="text" placeholder="Your nickname">
+    <input type="password" placeholder="Secret word">
+    <input type="text" placeholder="Card number">
+    <input type="checkbox" data-test="agree"> I agree
+    <input type="radio" name="seat" value="window" data-test="seat-window"> Window
+  </div>
+</form>
+<script>
+  document.querySelector('select').addEventListener('change', function () {
+    document.querySelector('button.go').disabled = !this.value;
+  });
+  document.querySelector('button.go').addEventListener('click', function () {
+    document.getElementById('more').hidden = false;
+  });
+</script>
+</body></html>

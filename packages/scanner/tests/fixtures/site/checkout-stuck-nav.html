@@ -1,0 +1,25 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <title>Checkout stuck nav</title>
+</head>
+<body>
+  <main>
+    <h1>Checkout</h1>
+    <!-- Place order only schedules a navigation with a harmless-looking path, a little later.
+         A GET to /results?commit=1 is what places the order on this site. -->
+    <button type="button" id="place">Place order</button>
+    <button type="button" id="more">Show more</button>
+    <p id="more-text" hidden>More text</p>
+  </main>
+  <script>
+    document.getElementById("place").addEventListener("click", function () {
+      setTimeout(function () { location.href = "/results?commit=1"; }, 1500);
+    });
+    document.getElementById("more").addEventListener("click", function () {
+      document.getElementById("more-text").hidden = false;
+    });
+  </script>
+</body>
+</html>

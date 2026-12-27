@@ -1,0 +1,23 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <title>Dry native get</title>
+</head>
+<body>
+  <main>
+    <h1>Newsletter</h1>
+    <!-- A GET form whose path changes something: the browser would load /unsubscribe?email=... -->
+    <form method="get" action="/unsubscribe">
+      <label>Email <input type="email" name="email"></label>
+      <button type="submit">Confirm</button>
+    </form>
+    <!-- A GET form with a harmless path but an irreversible button: the guard lets a GET to /results
+         through, so only the scanner's in-page interception keeps it from being sent. -->
+    <form method="get" action="/results">
+      <label>Reference <input type="text" name="ref"></label>
+      <button type="submit">Place order</button>
+    </form>
+  </main>
+</body>
+</html>

@@ -1,0 +1,25 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <title>Search widget</title>
+</head>
+<body>
+  <header>
+    <!-- PrestaShop-style: no submit button, only a no-type "clear" button (which the browser
+         treats as type=submit). Pressing Enter is how a user searches. -->
+    <form id="widget-a" method="get" action="/results">
+      <input type="text" name="s" aria-label="Search">
+      <button aria-label="Clear search">&times;</button>
+    </form>
+  </header>
+  <main>
+    <!-- A clear button before the real submit button. -->
+    <form id="widget-b" method="get" action="/results">
+      <input type="text" name="q" aria-label="Find">
+      <button type="button" aria-label="Clear">&times;</button>
+      <button type="submit">Search</button>
+    </form>
+  </main>
+</body>
+</html>

@@ -1,0 +1,40 @@
+<!doctype html>
+<html lang="en">
+<head><meta charset="utf-8"><title>Shadow roots</title></head>
+<body>
+<!-- #690: forms, field groups and buttons inside web components (shadow roots). -->
+<h1>Promotions</h1>
+<promo-widget></promo-widget>
+<vip-widget></vip-widget>
+<outer-box></outer-box>
+<search-bar></search-bar>
+<twin-box></twin-box><twin-box></twin-box><twin-box id="third"></twin-box>
+<hidden-box aria-hidden="true"></hidden-box>
+<tool-bar></tool-bar>
+<script>
+  const make = (tag, mode, html, setup) => customElements.define(tag, class extends HTMLElement {
+    constructor() { super(); const root = this.attachShadow({ mode }); root.innerHTML = html; if (setup) setup(root); }
+  });
+  const post = (url, body) => fetch(url, { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify(body) });
+  make("promo-widget", "open",
+    '<form><label>Coupon <input type="text" name="coupon"></label> <button type="submit">Apply coupon</button></form><p role="status"></p>',
+    (root) => root.querySelector("form").addEventListener("submit", (event) => {
+      event.preventDefault();
+      post("/api/coupon", { coupon: root.querySelector("input").value })
+        .then((r) => { root.querySelector("p").textContent = r.ok ? "Coupon applied." : "Not valid."; });
+    }));
+  make("vip-widget", "closed",
+    '<form><label>VIP code <input type="text" name="vip_code"></label> <button type="submit">Unlock</button></form>');
+  make("inner-box", "open", '<form><label for="d">Deep</label><input id="d" name="deep"> <button type="submit">Go deep</button></form>',
+    (root) => root.querySelector("form").addEventListener("submit", (event) => event.preventDefault()));
+  make("outer-box", "open", "<inner-box></inner-box>");
+  make("search-bar", "open", '<div class="bar"><input name="q" aria-label="Search"> <button type="button">Search</button></div>');
+  make("twin-box", "open", '<form><input name="twin"> <button type="submit">Send twin</button></form>',
+    (root) => root.querySelector("form").addEventListener("submit", (event) => event.preventDefault()));
+  make("hidden-box", "open", '<form><input name="trap"> <button type="submit">Send trap</button></form>',
+    (root) => root.querySelector("form").addEventListener("submit", (event) => event.preventDefault()));
+  make("tool-bar", "open",
+    '<span id="lbl">Delete account</span> <button type="button" aria-labelledby="lbl">x</button> <button type="button" aria-label="Share">s</button>');
+</script>
+</body>
+</html>

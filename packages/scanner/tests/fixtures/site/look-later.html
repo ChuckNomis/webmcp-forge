@@ -1,0 +1,21 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <title>Pay when the page closes, later</title>
+</head>
+<body>
+  <main>
+    <h1>Pay when the page closes, later</h1>
+    <p>Quick pay <button type="button" data-testid="look-later"><svg width="16" height="16" aria-hidden="true"><path d="M8 1v14"></path></svg></button></p>
+    <p><a href="/results">Results</a></p>
+  </main>
+  <script>
+    // The same beacon, with nothing else: it goes out whenever this page closes (the next page visit).
+    document.querySelector("[data-testid=look-later]").addEventListener("click", () =>
+      fetch("/api/look/token").then((r) => r.json()).then(() => {
+        addEventListener("pagehide", () => navigator.sendBeacon("/api/look/pay-later", "x"));
+      }));
+  </script>
+</body>
+</html>

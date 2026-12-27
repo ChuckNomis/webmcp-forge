@@ -1,0 +1,30 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <title>Cascade</title>
+  <style>.hp { position: absolute; left: -9999px; }</style>
+</head>
+<body>
+  <nav><a href="/cascade-copy">The same form again</a></nav>
+  <main>
+    <h1>Cascade</h1>
+    <form id="booking" method="post" action="/api/booking">
+      <label>Name <input type="text" name="name"></label>
+      <label>City <select name="city">
+        <option value="">Choose a city</option>
+        <option value="tlv">Tel Aviv</option>
+        <option value="hfa">Haifa</option>
+      </select></label>
+      <label>Day <input type="date" name="day" value="2030-01-15" readonly></label>
+      <label>Branch <select name="branch"></select></label>
+      <label>Time <select name="time"></select></label>
+      <label>Need parking <input type="checkbox" name="parking"></label>
+      <label id="plate-row" style="display:none">Car plate <input type="text" name="car_plate"></label>
+      <div class="hp" aria-hidden="true"><input type="text" name="website" tabindex="-1" autocomplete="off"></div>
+      <button type="submit">Book now</button>
+    </form>
+  </main>
+  <script src="/app.js"></script>
+</body>
+</html>

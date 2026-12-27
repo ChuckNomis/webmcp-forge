@@ -1,0 +1,27 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <title>Probe off-site form</title>
+</head>
+<body>
+  <main>
+    <h1>Leave a note</h1>
+    <!-- A standard form that posts to another site. If the page is still here a moment after the
+         submit (the send did not happen), it shows an error. -->
+    <form id="note" method="post" action="https://notes.example.invalid/api/note">
+      <label for="who">Your name</label>
+      <input id="who" name="who" type="text">
+      <p class="field-error" hidden></p>
+      <button type="submit">Save note</button>
+    </form>
+  </main>
+  <script>
+    const form = document.getElementById("note");
+    form.addEventListener("submit", () => {
+      const error = form.querySelector(".field-error");
+      setTimeout(() => { error.textContent = "The note could not be saved."; error.hidden = false; }, 200);
+    });
+  </script>
+</body>
+</html>

@@ -1,0 +1,3 @@
+#!/usr/bin/env bash
+# wmf - the short name of ./webmcp-forge (same arguments).
+exec "$(dirname "${BASH_SOURCE[0]}")/webmcp-forge" "$@"

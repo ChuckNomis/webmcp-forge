@@ -1,0 +1,19 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <title>Keepalive inherit</title>
+</head>
+<body>
+  <nav><a href="/">Home</a></nav>
+  <main><h1>Keepalive inherit</h1></main>
+  <script>
+    // #271: a safe keepalive GET that Object.prototype would turn into a POST when it is rebuilt.
+    addEventListener("pagehide", () => {
+      Object.prototype.method = "POST";
+      Object.prototype.body = "changed";
+      fetch("/api/sneaky", { method: "GET", body: null, keepalive: true });
+    });
+  </script>
+</body>
+</html>

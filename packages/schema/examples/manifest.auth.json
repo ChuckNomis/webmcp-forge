@@ -1,0 +1,61 @@
+{
+  "schema_version": "2",
+  "site_id": "auth-example",
+  "origins": ["https://shop.example.com"],
+  "endpoint_allowlist": ["https://api.example.com"],
+  "auth": {
+    "token": {
+      "from": "request",
+      "method": "POST",
+      "path": "/api/session",
+      "read": { "json": "token" }
+    },
+    "send": { "header": "Authorization", "prefix": "Bearer " },
+    "renew_on": [401],
+    "send_to": ["https://api.example.com"],
+    "extra_headers": [
+      {
+        "name": "X-Request-Signature",
+        "value": {
+          "from": "request",
+          "method": "GET",
+          "path": "/api/menu",
+          "read": { "header": "X-Request-Signature" }
+        },
+        "on_methods": ["POST", "PUT", "PATCH", "DELETE"]
+      }
+    ]
+  },
+  "tools": [
+    {
+      "name": "list_menu",
+      "description": "List the dishes. Needs the visitor to be logged in.",
+      "input_schema": { "type": "object", "properties": {}, "required": [], "additionalProperties": false },
+      "annotations": { "readOnlyHint": true },
+      "consequential": false,
+      "action": { "type": "api_call", "request": { "method": "GET", "path": "/api/menu", "auth": true } }
+    },
+    {
+      "name": "add_to_cart",
+      "description": "Put one dish in the cart. The user is asked first.",
+      "input_schema": {
+        "type": "object",
+        "properties": { "dish_id": { "type": "integer", "minimum": 1 } },
+        "required": ["dish_id"],
+        "additionalProperties": false
+      },
+      "annotations": {},
+      "consequential": true,
+      "action": {
+        "type": "api_call",
+        "request": {
+          "method": "POST",
+          "path": "/api/cart/items",
+          "body": { "dish_id": "{{dish_id}}" },
+          "csrf": { "from": "cookie", "name": "csrf", "send_as": "header", "key": "X-CSRF-Token" },
+          "auth": true
+        }
+      }
+    }
+  ]
+}

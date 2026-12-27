@@ -1,0 +1,28 @@
+<!doctype html>
+<html><head><meta charset="utf-8"><title>Outlets</title>
+<style>
+  /* a chain-store site's region radios: invisible, very wide, all at one place, under a banner */
+  .regions { position: relative; height: 60px; }
+  .regions input { position: absolute; left: -2000px; top: 0; width: 6000px; height: 600px; opacity: 0; z-index: 9; margin: 0; }
+  #banner { position: fixed; inset: 0; z-index: 50; background: rgba(0,0,0,.4); }
+</style></head>
+<body>
+<div class="regions">
+  <div class="btn"><input aria-label="All" data-cat="all" value="All" type="radio" name="cats" checked><label>All</label></div>
+  <div class="btn"><input aria-label="North" data-cat="31" value="North" type="radio" name="cats"><label>North</label></div>
+  <div class="btn"><input aria-label="South" data-cat="32" value="South" type="radio" name="cats"><label>South</label></div>
+</div>
+<label><input type="checkbox" name="same"> Twice</label>
+<label><input type="checkbox" name="same2"> Twice</label>
+<label><input type="checkbox" name="off" disabled> Off</label>
+<input type="checkbox" name="trap" aria-label="Trap" style="opacity: 0">
+<div aria-hidden="true"><label><input type="checkbox" name="trap2"> Unseen</label></div>
+<p id="shown">all</p>
+<div id="banner">cookies</div>
+<script>
+  document.querySelectorAll('input[name="cats"]').forEach((r) => r.addEventListener('change', () => {
+    document.getElementById('shown').textContent = r.dataset.cat;
+    fetch('/api/items/' + r.dataset.cat);
+  }));
+</script>
+</body></html>

@@ -1,0 +1,14 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <title>Workers</title>
+</head>
+<body>
+  <main>
+    <h1>Workers</h1>
+    <a href="#more" ping="/api/ping-write">More info</a>
+  </main>
+  <script>new Worker("/worker.js");</script>
+</body>
+</html>

@@ -1,0 +1,19 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <title>Log out after a read</title>
+</head>
+<body>
+  <main>
+    <h1>Log out after a read</h1>
+    <!-- Reads a token, then logs out. The look refuses the read, so it never sees the log-out; the
+         login guard refuses it in the real press, and the button must become auth. -->
+    <p>Bye <button type="button" data-testid="look-bye"><svg width="16" height="16" aria-hidden="true"><path d="M1 8h14"></path></svg></button></p>
+  </main>
+  <script>
+    document.querySelector("[data-testid=look-bye]").addEventListener("click", () =>
+      fetch("/api/look/token").then((r) => r.json()).then(() => fetch("/api/look/logout", { method: "POST" })));
+  </script>
+</body>
+</html>

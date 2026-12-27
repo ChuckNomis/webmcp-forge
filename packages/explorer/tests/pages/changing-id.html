@@ -1,0 +1,24 @@
+<!doctype html>
+<html>
+<head><meta charset="utf-8"><title>Events</title></head>
+<body>
+  <!-- #487: a library gives "Show events" a new id on each load (no #364 pattern knows it) -->
+  <button id="ui-id-0" type="button">Show events</button>
+  <button id="stay" type="button">Today</button>
+  <button data-week="week 0" type="button">Next week</button>
+  <button id="more" type="button">More</button>
+  <ul id="list"></ul>
+  <script>
+    document.querySelector('button').id = 'ui-id-' + Math.floor(Math.random() * 1e9);
+    // A quoted attribute with a space, new on each load too (review of #487: the tag came from the selector).
+    document.querySelector('[data-week]').setAttribute('data-week', 'week ' + Math.floor(Math.random() * 1e9));
+    fetch('/api/items/load');   // a page-load call: the probe tab's copy must never be recorded
+    // A write on load: the probe's load must not send it (Guard.probing).
+    fetch('/api/track', { method: 'POST', body: 'x' });
+    document.getElementById('more').addEventListener('click', function () {
+      // Only after a click: on a new load it is not there, so it is "not checked", never unstable.
+      document.getElementById('list').innerHTML = '<li><button class="pick" type="button">Concert</button></li>';
+    });
+  </script>
+</body>
+</html>

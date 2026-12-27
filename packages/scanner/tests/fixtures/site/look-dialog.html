@@ -1,0 +1,23 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <title>Pay when the page closes, then a dialog</title>
+</head>
+<body>
+  <main>
+    <h1>Pay when the page closes, then a dialog</h1>
+    <p>Quick pay <button type="button" data-testid="look-dialog"><svg width="16" height="16" aria-hidden="true"><path d="M8 1v14"></path></svg></button></p>
+    <div role="dialog" id="sheet" hidden>Saved card on file</div>
+  </main>
+  <script>
+    // A token first (the look refuses it), then a beacon set to pay when this page closes, then a
+    // dialog. The scanner reloads the page to close the dialog: that reload must not let it out.
+    document.querySelector("[data-testid=look-dialog]").addEventListener("click", () =>
+      fetch("/api/look/token").then((r) => r.json()).then(() => {
+        addEventListener("pagehide", () => navigator.sendBeacon("/api/look/pay-dialog", "x"));
+        document.getElementById("sheet").hidden = false;
+      }));
+  </script>
+</body>
+</html>

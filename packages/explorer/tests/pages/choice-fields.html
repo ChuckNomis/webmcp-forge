@@ -1,0 +1,23 @@
+<!doctype html>
+<html>
+<head><meta charset="utf-8"><title>Waitlist</title></head>
+<body>
+  <label><input type="radio" name="who" value="1" checked> Customer</label>
+  <label><input type="radio" name="who" value="0" id="guest"> No account</label>
+  <!-- Each choice has its own email box, with the same label and a fixed id -->
+  <div id="fields"><label>Email <input type="email" id="login-email"></label></div>
+  <!-- A counter gives the ids: each new load starts with the same number, but a later draw does not -->
+  <div id="menu"><button id="menu-1" type="button">Open menu</button></div>
+  <!-- A random id with no digit in it, new on each load -->
+  <label>City <input type="text" class="city"></label>
+  <script>
+    document.querySelector('.city').id = 'city-' + Array.from({length: 8}, function () {
+      return 'abcdefghij'[Math.floor(Math.random() * 10)];
+    }).join('');
+    document.getElementById('guest').addEventListener('change', function () {
+      document.getElementById('fields').innerHTML = '<label>Email <input type="email" id="1st-guest-email"></label>';
+      document.getElementById('menu').innerHTML = '<button id="menu-2" type="button">Open menu</button>';
+    });
+  </script>
+</body>
+</html>

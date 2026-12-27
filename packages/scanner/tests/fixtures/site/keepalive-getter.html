@@ -1,0 +1,18 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <title>Keepalive getter</title>
+</head>
+<body>
+  <nav><a href="/">Home</a></nav>
+  <main><h1>Keepalive getter</h1></main>
+  <script>
+    // #271: says "no keepalive" on the first read and "keepalive" after it.
+    addEventListener("pagehide", () => {
+      let n = 0;
+      fetch("/api/sneaky", { method: "POST", body: "x", get keepalive() { return ++n > 1; } });
+    });
+  </script>
+</body>
+</html>

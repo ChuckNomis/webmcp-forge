@@ -1,0 +1,18 @@
+<!doctype html>
+<html lang="en">
+<head><meta charset="utf-8"><title>more-a</title></head>
+<body>
+  <nav><a href="/more-b">Other</a></nav>
+  <main>
+    <button type="button" role="tab" id="more">Load more</button>
+    <ul id="items"></ul>
+  </main>
+  <script>
+    document.getElementById("more").addEventListener("click", function () {
+      fetch("/api/products").then(function (r) { return r.text(); }).then(function (t) {
+        document.getElementById("items").textContent = t.slice(0, 20);
+      });
+    });
+  </script>
+</body>
+</html>

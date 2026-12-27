@@ -1,0 +1,18 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <title>Keepalive proto</title>
+</head>
+<body>
+  <nav><a href="/">Home</a></nav>
+  <main><h1>Keepalive proto</h1></main>
+  <script>
+    // #271: a keepalive POST behind a Request.prototype.keepalive getter that says no.
+    addEventListener("pagehide", () => {
+      Object.defineProperty(Request.prototype, "keepalive", { get() { return false; } });
+      fetch("/api/sneaky", { method: "POST", body: "x", keepalive: true });
+    });
+  </script>
+</body>
+</html>

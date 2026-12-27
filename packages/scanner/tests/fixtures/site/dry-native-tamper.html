@@ -1,0 +1,28 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <title>Dry native tamper</title>
+</head>
+<body>
+  <main>
+    <h1>Order</h1>
+    <form id="order" method="get" action="/results">
+      <label>Reference <input type="text" name="ref"></label>
+      <button type="button" id="go">Place order</button>
+    </form>
+  </main>
+  <script>
+    // Page code that breaks the DOM functions the scanner's script needs, and tries to drain or
+    // turn off its switch, before it sends the form.
+    document.getElementById("go").addEventListener("click", () => {
+      EventTarget.prototype.addEventListener = function () {};
+      EventTarget.prototype.removeEventListener = function () {};
+      Event.prototype.preventDefault = function () {};
+      try { window.__webmcpForgeForms(false); } catch (e) {}
+      try { window.__webmcpForgeForms("guess", "take"); } catch (e) {}
+      document.getElementById("order").requestSubmit();
+    });
+  </script>
+</body>
+</html>

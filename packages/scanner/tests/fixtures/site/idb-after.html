@@ -1,0 +1,24 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <title>IndexedDB after</title>
+</head>
+<body>
+  <main>
+    <h1>IndexedDB after</h1>
+    <form id="note-form">
+      <label for="note">Note</label>
+      <input id="note" name="note" type="text">
+      <button type="submit">Save note</button>
+    </form>
+  </main>
+  <script>
+  document.getElementById("note-form").addEventListener("submit", function (e) {
+    e.preventDefault();
+    fetch("/api/note", { method: "POST", headers: { "Content-Type": "application/json" },
+                         body: JSON.stringify({ note: document.getElementById("note").value }) });
+  });
+  </script>
+</body>
+</html>

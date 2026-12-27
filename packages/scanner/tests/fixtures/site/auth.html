@@ -1,0 +1,44 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="api-token" content="SECRETVALUE-META-0004">
+  <title>Orders</title>
+</head>
+<body>
+  <h1>Orders</h1>
+  <!-- The server also sets the cookie AUTH-XSRF=SECRETVALUE-CSRF-0003 on this page. -->
+  <p id="status">loading</p>
+  <button type="button" id="update">Update list</button>
+  <script>
+    // Every SECRETVALUE-... below is a pass the scanner may match in memory but never write.
+    const cookie = (name) => (document.cookie.split("; ").find((c) => c.startsWith(name + "=")) || "").split("=")[1];
+    let token = "", sig = "";
+    (async () => {
+      // 1. A pass from the answer of a request (JSON data.token).
+      const s = await fetch("/api/auth/session", {
+        method: "POST", headers: {"Content-Type": "application/json"}, body: "{}",
+      }).then((r) => r.json());
+      token = s.data.token;
+      localStorage.setItem("auth", JSON.stringify({key: "SECRETVALUE-LS-0005"}));
+      // 2. Bearer pass; the answer carries a signature header.
+      const r = await fetch("/api/auth/items", {headers: {"Authorization": "Bearer " + token}});
+      sig = r.headers.get("X-Item-Signature");
+      // 3. A key from localStorage (JSON), a token from a meta tag, and one the page changed
+      //    before sending (its source cannot be known).
+      await fetch("/api/auth/profile", {headers: {
+        "X-Api-Key": JSON.parse(localStorage.getItem("auth")).key,
+        "X-Meta-Token": document.querySelector('meta[name="api-token"]').content,
+        "X-Auth-Token": token.split("").reverse().join(""),
+      }});
+      document.getElementById("status").textContent = "ready";
+    })();
+    // 4. A write that echoes the signature and sends the CSRF cookie as a header.
+    document.getElementById("update").addEventListener("click", () => {
+      fetch("/api/auth/save", {method: "POST", headers: {
+        "Content-Type": "application/json", "X-Item-Signature": sig, "X-CSRF-Token": cookie("AUTH-XSRF"),
+      }, body: "{}"});
+    });
+  </script>
+</body>
+</html>

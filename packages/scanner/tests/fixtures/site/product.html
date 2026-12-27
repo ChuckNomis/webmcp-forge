@@ -1,0 +1,21 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <title>Product</title>
+</head>
+<body>
+  <nav aria-label="Main">
+    <a href="/">Home</a>
+    <a href="/checkout">Checkout</a>
+  </nav>
+  <main>
+    <h1 id="product-name">Product</h1>
+    <p id="product-price"></p>
+    <label for="qty">Quantity</label>
+    <input id="qty" name="qty" type="number" min="1" max="10" step="1" value="1">
+    <button type="button" data-testid="add-to-cart">Add to cart</button>
+  </main>
+  <script src="/app.js"></script>
+</body>
+</html>

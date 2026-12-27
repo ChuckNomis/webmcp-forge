@@ -1,0 +1,15 @@
+{
+  "site_id": "golden-fork-local",
+  "site": "http://localhost:8090",
+  "pages": {
+    "/menu/{id}-{slug}": "/menu/1-margherita",
+    "/careers/{id}-{slug}": "/careers/1-line-cook-1"
+  },
+  "samples": {
+    "suggest_menu_items": {"q": "pizza"},
+    "get_faq_tab": {"tab": "Ordering"},
+    "get_dish_review_summary": {"dish": "1"},
+    "list_dish_reviews": {"dish": "1", "offset": "0"},
+    "get_reservation_slots": {"location": "tel-aviv", "date": "2026-12-01"}
+  }
+}

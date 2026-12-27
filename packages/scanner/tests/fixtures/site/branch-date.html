@@ -1,0 +1,18 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <title>Branch date</title>
+</head>
+<body>
+  <main>
+    <h1>Pick a slot</h1>
+    <form id="slots" method="post" action="/api/slot-save">
+      <label>Date <input type="date" name="date"></label>
+      <label>Slot <select name="slot"></select></label>
+      <button type="submit">Save</button>
+    </form>
+  </main>
+  <script src="/app.js"></script>
+</body>
+</html>

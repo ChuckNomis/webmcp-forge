@@ -1,0 +1,39 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <title>Probe dedupe</title>
+</head>
+<body>
+  <nav><a href="/probe-dedupe-b">The same form again</a></nav>
+  <main>
+    <h1>Leave a note</h1>
+    <!-- The same form on /probe-dedupe-a and /probe-dedupe-b. Delivery adds an address field (the
+         protected look finds it). A click shows up as GET /api/dedupe-clicked. -->
+    <form id="note" method="post" action="/api/note-dedupe">
+      <label for="who">Your name</label>
+      <input id="who" name="who" type="text">
+      <label>How <select name="mode"><option value="pickup">Pickup</option><option value="delivery">Delivery</option></select></label>
+      <div id="box"></div>
+      <p class="field-error" hidden></p>
+      <button type="submit">Save note</button>
+    </form>
+  </main>
+  <script>
+    const form = document.getElementById("note");
+    form.mode.addEventListener("change", () => {
+      const box = document.getElementById("box");
+      box.innerHTML = form.mode.value === "delivery" ? '<label>Address <input type="text" name="address"></label>' : "";
+    });
+    form.addEventListener("submit", (e) => {
+      e.preventDefault();
+      fetch("/api/dedupe-clicked");
+      if (form.who.value.length < 3) {
+        const error = form.querySelector(".field-error");
+        error.textContent = "Name must be at least 3 characters";
+        error.hidden = false;
+      }
+    });
+  </script>
+</body>
+</html>

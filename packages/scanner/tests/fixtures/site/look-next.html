@@ -1,0 +1,15 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <title>Next step</title>
+</head>
+<body>
+  <main><h1>Next step</h1></main>
+  <script>
+    // Loaded during the real press of /look-clear: pays as it closes, and closes at once.
+    addEventListener("pagehide", () => navigator.sendBeacon("/api/look/pay-next", "x"));
+    location.href = "/results";
+  </script>
+</body>
+</html>

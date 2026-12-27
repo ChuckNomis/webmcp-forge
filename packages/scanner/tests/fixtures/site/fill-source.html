@@ -1,0 +1,130 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <title>Fill source</title>
+</head>
+<body>
+  <main>
+    <h1>Contact sales</h1>
+    <!-- #670: what each field sets off. Name: a suggestion 300 ms after typing. Region: an autosave
+         and the list that fills Office (and Level, which the page fills by itself). Zone, the last field the
+         scanner changes: a list that answers after 1.3 s, later than the scanner waits for one field. -->
+    <form id="sales">
+      <label>Name <input type="text" name="name"></label>
+      <label>Region <select name="region">
+        <option value="">Choose a region</option>
+        <option value="emea">EMEA</option>
+        <option value="apac">APAC</option>
+      </select></label>
+      <label>Office <select name="office"><option value="0">Choose a region first</option></select></label>
+      <label>Level <select name="level"></select></label>
+      <label>Note <input type="text" name="note"></label>
+      <label>Zone <select name="zone"><option value="z1">Zone 1</option></select></label>
+      <label>Desk <select name="desk"></select></label>
+      <button type="submit">Send</button>
+    </form>
+    <!-- Plan: an autosave that echoes the choice. Gift, the next field, adds that very option to Bonus by itself.
+         Slow: a list that answers after 1.3 s, when the next field was changed already. -->
+    <form id="echo">
+      <label>Plan <select name="plan"><option value="emea">EMEA plan</option></select></label>
+      <label>Gift <input type="checkbox" name="gift"></label>
+      <label>Bonus <select name="bonus"></select></label>
+      <label>Slow <select name="slow"><option value="s1">Slow 1</option></select></label>
+      <label>Seat <select name="seat"></select></label>
+      <label>Remark <input type="text" name="remark"></label>
+      <button type="submit">Send plan</button>
+    </form>
+    <!-- From and To load the same list, with the same answer, each for its own gates. -->
+    <form id="same">
+      <label>From <select name="from"><option value="f1">From 1</option></select></label>
+      <label>To <select name="to"><option value="t1">To 1</option></select></label>
+      <label>Gate A <select name="gate_a"></select></label>
+      <label>Gate B <select name="gate_b"></select></label>
+      <button type="submit">Send gates</button>
+    </form>
+    <!-- Typing in One sets a 2.9 s timer. Typing in Two stops it and asks for a suggestion 300 ms later: as many
+         timers wait as before. Typing in Three sets a timer that sets the timer that asks. -->
+    <form id="swap">
+      <label>One <input type="text" name="one"></label>
+      <label>Two <input type="text" name="two"></label>
+      <label>Three <input type="text" name="three"></label>
+      <label>Four <input type="text" name="four"></label>
+      <button type="submit">Send swap</button>
+    </form>
+    <!-- Two groups without a form: the list of the first one loads the options of the second one, and of its own
+         list Mine, which is next to a hidden button. -->
+    <div id="group-a"><label>Pick <select name="pick"><option value="k1">Pick 1</option></select></label>
+      <div><label>Mine <select name="mine"></select></label><button type="button" hidden>Clear</button></div>
+      <button type="button">Load pick</button></div>
+    <div id="group-b"><label>Other <select name="other"></select></label>
+      <button type="button">Load other</button></div>
+  </main>
+  <script>
+    var sales = document.getElementById("sales"), typing = null;
+    fetch("/api/fs/hello");
+    function option(list, value, text) {
+      var o = document.createElement("option");
+      o.value = value;
+      o.textContent = text;
+      list.appendChild(o);
+    }
+    function get(url) { return fetch(url).then(function (r) { return r.json(); }); }
+    sales.elements.name.addEventListener("input", function () {
+      clearTimeout(typing);
+      typing = setTimeout(function () { fetch("/api/fs/suggest?q=" + sales.elements.name.value); }, 300);
+    });
+    sales.elements.region.addEventListener("change", function () {
+      fetch("/api/fs/autosave?region=" + sales.elements.region.value);
+      sales.elements.level.textContent = "";
+      ["gold", "silver"].forEach(function (v) { option(sales.elements.level, v, v); });
+      get("/api/fs/offices?region=" + sales.elements.region.value).then(function (data) {
+        sales.elements.office.textContent = "";
+        option(sales.elements.office, "0", "Choose a region first");
+        data.offices.forEach(function (x) { option(sales.elements.office, x.id, x.name + " office"); });
+      });
+    });
+    sales.elements.zone.addEventListener("change", function () {
+      get("/api/fs/desks").then(function (data) {
+        sales.elements.desk.textContent = "";
+        data.desks.forEach(function (x) { option(sales.elements.desk, x.id, x.name); });
+      });
+    });
+    sales.addEventListener("submit", function (e) {
+      e.preventDefault();
+      fetch("/api/contact", { method: "POST", body: "{}" });
+    });
+    var echo = document.getElementById("echo").elements;
+    echo.plan.addEventListener("change", function () { fetch("/api/fs/autosave?region=" + echo.plan.value); });
+    echo.gift.addEventListener("change", function () { option(echo.bonus, "emea", "Europe"); });
+    echo.slow.addEventListener("change", function () {
+      get("/api/fs/desks?slow").then(function (data) {
+        data.desks.forEach(function (x) { option(echo.seat, x.id, x.name); });
+      });
+    });
+    function airports(list, into) {
+      list.addEventListener("change", function () {
+        get("/api/fs/airports").then(function (data) {
+          into.forEach(function (one) { data.airports.forEach(function (x) { option(one, x, x); }); });
+        });
+      });
+    }
+    var same = document.getElementById("same").elements;
+    airports(same.from, [same.gate_a]);
+    airports(same.to, [same.gate_b]);
+    var swap = document.getElementById("swap").elements, wait = null;
+    swap.one.addEventListener("input", function () { wait = setTimeout(function () {}, 2900); });
+    swap.two.addEventListener("input", function () {
+      clearTimeout(wait);
+      setTimeout(function () { fetch("/api/fs/suggest?two"); }, 300);
+    });
+    swap.three.addEventListener("input", function () {
+      setTimeout(function () { setTimeout(function () { fetch("/api/fs/suggest?three"); }, 300); }, 100);
+    });
+    airports(document.querySelector("[name=pick]"), document.querySelectorAll("[name=other], [name=mine]"));
+    ["echo", "same", "swap"].forEach(function (id) {
+      document.getElementById(id).addEventListener("submit", function (e) { e.preventDefault(); });
+    });
+  </script>
+</body>
+</html>

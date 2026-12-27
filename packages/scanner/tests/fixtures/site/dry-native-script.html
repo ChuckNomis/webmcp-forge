@@ -1,0 +1,20 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <title>Dry native script</title>
+</head>
+<body>
+  <main>
+    <h1>Book a table</h1>
+    <!-- The button is type=button; its handler calls form.submit(), which fires no submit event. -->
+    <form id="book" method="post" action="/api/book3">
+      <label>Name <input type="text" name="name"></label>
+      <button type="button" id="go">Book now</button>
+    </form>
+  </main>
+  <script>
+    document.getElementById("go").addEventListener("click", () => document.getElementById("book").submit());
+  </script>
+</body>
+</html>

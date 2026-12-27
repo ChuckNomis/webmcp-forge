@@ -1,0 +1,15 @@
+<!-- Hand-written in the shape of a Shopify theme's product form (#169): the submit has the class
+     item-buy-box__submit (it contains "buy"), but it only adds to the cart. -->
+<form method="post" action="/cart/add" id="product-form-main" accept-charset="UTF-8" class="form" enctype="multipart/form-data" novalidate="novalidate" data-type="add-to-cart-form"><input type="hidden" name="form_type" value="product" /><input type="hidden" name="utf8" value="✓" />
+  <input type="hidden" name="properties[_ship_mode]" value="A1">
+  <input type="hidden" name="id" value="1000001" disabled>
+  <div class="item-buy-box" data-product-buy>
+    <button class="item-buy-box__step" type="button" name="minus" data-qty-step="down" aria-label="הפחתת כמות מ-סבון כלים"></button>
+    <button type="submit" name="add" class="item-buy-box__submit" data-app="custom_button"><span class="item-buy-box__label">הוסף לסל
+</span>
+      <b class="item-buy-box__qty" data-qty-qty-display>1</b>
+      <span class="loading-overlay__spinner hidden"></span>
+    </button>
+    <button class="item-buy-box__step" type="button" name="plus" data-qty-step="up" aria-label="הוספת כמות מ-סבון כלים"></button>
+    <input class="item-buy-box__input visually-hidden" type="number" name="quantity" id="Quantity-main" min="1" value="1" data-qty-qty-input aria-hidden="true" tabindex="-1">
+  </div><input type="hidden" name="product-id" value="2000002" /><input type="hidden" name="section-id" value="main" /></form>
