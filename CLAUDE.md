@@ -62,6 +62,19 @@ Run from `packages/`:
 
 Never commit anything under `out/`.
 
+## Test on a real site
+
+Test a real site only from the private repo `webmcp-forge-testbed`. Never write its name, URL, paths or answers here:
+not in a file, a branch name, a commit message, an issue or a pull request.
+
+The private repo has no copy of this code. It uses the folder `webmcp-forge` that is next to it, so it tests the
+commit that is checked out **in that folder**. A change in another worktree is not tested until you do one of these steps:
+
+- **The change is merged:** `git -C ../webmcp-forge switch main`, then `git -C ../webmcp-forge pull`.
+- **The change is on a local branch:** `git -C ../webmcp-forge switch --detach <branch>`. After the test, switch back to `main`.
+
+Run them from the root of the private repo. Its `CLAUDE.md`, "Before a test: get the latest code", has all the steps.
+
 ## Documentation rule: every feature updates its own README
 
 Every part of `packages/` has a README that explains **what that part does and how**. A feature is not finished until the README of the part it changed says so.
