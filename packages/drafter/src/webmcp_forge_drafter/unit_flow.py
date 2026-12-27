@@ -481,6 +481,12 @@ def merge_errors(edits: MergeEdits, joined: _Joined, site_map: dict[str, Any]) -
                           f"(its pages' form may not have it); keep {d.tool}")
     errors += [f"{name} and {kept} fill the same fields of the same form; drop {name}, kept {kept}"
                for name, kept in same_form_tools([t for t in joined.tools if t["name"] not in dropped], evidence, site_map).items()]
+    # #3: a hint is no proof, so the model decides, but it must say so: a silent answer kept a second list of shows
+    stay = [t for t in joined.tools if t["name"] not in dropped]
+    hints = same_data_hints(stay, joined.evidence, site_map) if site_map.get("requests") else {}
+    errors += [f"{t['name']}: {hints[t['name']]}; drop it, kept that tool, or add a review note that names {t['name']} and "
+               "says what it reads that the other one does not" for t in stay if t["name"] in hints and is_dom_read(t)
+               and not any(_names_tool(n, t["name"]) for n in edits.review_notes)]
     errors += [f"rename {r.tool}: no tool has this name; use the tool name after 'tool', not the unit id"
                for r in edits.rename if r.tool not in names]
     errors += [f"rename {r.tool}: this answer also drops it" for r in edits.rename

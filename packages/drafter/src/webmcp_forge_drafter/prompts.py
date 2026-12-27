@@ -824,7 +824,8 @@ Find only these:
    consequential tool into one that is not.
    Reads that return the same data: a line that ends with [same data: N of M ... in X's saved answer] was
    compared by code: most of what that read returns, X returns too. Keep one tool for one piece of data.
-   A DOM read whose data an api_call read also returns is the weaker copy: drop it, kept X. Of two api_call
+   A DOM read whose data an api_call read also returns is the weaker copy: drop it, kept X; to keep it, add a review note
+   that names it and says what it reads that X does not. Of two api_call
    reads, drop the one whose data is inside the other, kept X, except a read of one item by its id next to
    a list of many items (get_show_history next to list_past_shows): both stay.
    Tools that fill one form: a line that ends with [same form: fills the same fields as X] was compared by code:

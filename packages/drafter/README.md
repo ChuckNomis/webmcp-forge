@@ -293,6 +293,8 @@ items (`get_show_history` next to `list_past_shows`): both stay. The model decid
   `get_show`, `read_upcoming_show_details` (10 of 14 words) in `list_events`, `read_past_show_details` (19 of 19) in
   `get_show_history`.
 - Only in `--flow units` (the default): `--flow single` has no merge step.
+- A DOM read with a hint needs a decision (#3): the merge answer drops it, or has a review note that names it and says what
+  more it reads. An answer with neither is sent back once (`merge_errors`); code never drops the tool itself.
 - Limits: the hint counts shared values, it does not prove that one answer holds the other; the merge model
   decides. An answer is saved only up to 2000 characters, so data after the cut is never compared: ticketshop's
   `view_ticket_package_options` and `get_business_info` get no hint.
