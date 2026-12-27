@@ -202,3 +202,26 @@ def test_auth_evidence_is_optional_and_names_only():
                 {"protected_request_ids": ["x"]}, {"confidence": 2}):
         doc["auth_evidence"] = [{**GOOD_AUTH_EVIDENCE, **bad}]
         assert validate_doc("scan-result", doc), bad
+
+
+OUTPUT = {"from": "data.shows", "fields": {"show_id": "id", "date": "schedule.date"}}
+
+
+def _output_errors(output):
+    doc = load("scan-result.restful-booker.json")
+    doc["manifest"]["tools"][1]["action"]["output"] = output
+    return validate_doc("scan-result", doc)
+
+
+@pytest.mark.parametrize("output", [OUTPUT, {"fields": {"name": "title"}}])
+def test_output_fields_are_accepted(output):
+    """#4: which fields of the answer an api_call returns, and the new name of each one."""
+    assert _output_errors(output) == []
+
+
+@pytest.mark.parametrize("output", [
+    {}, {"fields": {}}, {"fields": {"Bad Name": "id"}}, {"fields": {"a" * 65: "id"}}, {"fields": {"id": "a..b"}},
+    {"fields": {"id": 3}}, {"fields": {f"f{i}": "id" for i in range(41)}}, {"from": "", "fields": {"id": "id"}},
+    {"fields": {"id": "id"}, "extra": 1}])
+def test_bad_output_fields_are_rejected(output):
+    assert _output_errors(output)

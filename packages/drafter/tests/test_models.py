@@ -183,3 +183,27 @@ def test_a_body_sample_gives_no_file_part_and_no_half_name():
     assert request_body_schema({**base, "request_body_sample": "attachment=%3Cfile%3E"}) is None
     cut = "ids=" + "1," * 994 + "&reg"
     assert len(cut) >= 1990 and set(request_body_schema({**base, "request_body_sample": cut})["properties"]) == {"ids"}
+
+
+def _with_output(output):
+    doc = load("scan-result.restful-booker.json")
+    doc["manifest"]["tools"][1]["action"]["output"] = output
+    return doc
+
+
+@pytest.mark.parametrize("output", [
+    {"from": "data.shows", "fields": {"show_id": "id", "date": "schedule.date"}}, {"fields": {"name": "title"}}])
+def test_round_trip_with_output_fields(output):
+    doc = _with_output(output)
+    out = ScanResult.model_validate(doc).to_json()
+    assert out == doc
+    assert validate_doc("scan-result", out) == []
+
+
+@pytest.mark.parametrize("output", [
+    {}, {"fields": {}}, {"fields": {"Bad Name": "id"}}, {"fields": {"a" * 65: "id"}}, {"fields": {"id": "a..b"}},
+    {"fields": {"id": 3}}, {"fields": {f"f{i}": "id" for i in range(41)}}, {"from": "", "fields": {"id": "id"}},
+    {"fields": {"id": "id"}, "extra": 1}])
+def test_rejects_bad_output_fields(output):
+    with pytest.raises(ValidationError):
+        ScanResult.model_validate(_with_output(output))
