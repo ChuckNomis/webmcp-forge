@@ -911,6 +911,22 @@ def test_options_with_a_text_typed_later_are_dropped_on_export(tmp_path):
     assert "Quillfeather" not in _log(rec, tmp_path)
 
 
+def test_a_short_number_typed_later_keeps_the_options_and_a_field_selector(tmp_path):
+    """"100" typed as a gift card amount is no personal text in "9+2 - 1,100", nor in the field's own placeholder."""
+    rec = _id_recorder(tmp_path)
+    _choose(rec, ["5+1 - 600", "9+2 - 1,100"])
+    _fill(rec, "100", selector='input[placeholder="Amount (100 - 5000)"]')
+    first, amount = rec._export_steps(rec._steps)
+    assert first["choices"]["labels"] == ["5+1 - 600", "9+2 - 1,100"]
+    assert amount["css_selector"] == 'input[placeholder="Amount (100 - 5000)"]'
+
+
+def test_options_with_a_phone_number_are_dropped(tmp_path):
+    rec = _id_recorder(tmp_path)
+    _choose(rec, ["Call 5551234", "9+2"])
+    assert "choices" not in rec._export_steps(rec._steps)[0]
+
+
 def test_the_agent_sees_the_options():
     step = {"id": "s1", "kind": "click", "css_selector": "b:nth-of-type(1)", "label": "5+1", "value": "",
             "request_ids": [], "choices": {"selector": "b", "labels": ["5+1", "9+2"]}}

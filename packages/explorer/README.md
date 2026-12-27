@@ -738,7 +738,8 @@ How it works:
   the same parent, 2 to 50, each with a different text of at most 80 characters, and only when the step's selector ends in a position
   (`:nth-of-type(2)`). The group's selector finds these elements and no other one. The options are dropped when one
   holds typed text, a login secret, an email, a phone or a card number, or when the selector is rebuilt at the flow's
-  end; the log never has them. The replay chooses the first recorded option when the input has no enum (`sample_args`). Good: a tool can take the choice as an input. Bad: options in separate parents
+  end; the log never has them. A typed number under 7 digits does not count: "100" typed as an amount is not personal
+  text in the option "9+2 - 1,100", nor in the selector of the field itself (`scrub(short_numbers=False)`). The replay chooses the first recorded option when the input has no enum (`sample_args`). Good: a tool can take the choice as an input. Bad: options in separate parents
   (`li > button`) are not found. Tests: `test_a_click_on_one_of_several_options_sends_them_all`,
   `test_a_click_keeps_the_options_beside_it`.
 - **Which step caused a request.** A step sets the trigger `step:sN` on every page's

@@ -148,15 +148,17 @@ class TypedValues:
             for form in forms:
                 self._forms[form] = self._forms.get(form, True) and whole
 
-    def scrub(self, text, *, path: bool = False):
+    def scrub(self, text, *, path: bool = False, short_numbers: bool = True):
         """Typed values -> <typed>, card-shaped numbers -> <card>. Non-strings pass through. path=True
-        (a URL's address and path, a path template): a typed plain word is replaced only as a whole word."""
+        (a URL's address and path, a path template): a typed plain word is replaced only as a whole word.
+        short_numbers=False (a selector, the text of an option): a typed number under 7 digits stays. The explorer typed
+        "100" as an amount, and the option "9+2 - 1,100" is no personal text."""
         if not isinstance(text, str) or not text:
             return text
         with self._lock:
             forms = sorted(self._forms.items(), key=lambda item: len(item[0]), reverse=True)   # longest first
         for form, whole in forms:
-            if form in text:
+            if form in text and (short_numbers or not (form.isdecimal() and len(form) < 7)):
                 text = (re.sub(rf"(?<!\w){re.escape(form)}(?!\w)", TYPED, text) if whole and path
                         else text.replace(form, TYPED))
         return redact_cards(text)

@@ -702,7 +702,7 @@ class Recorder:
 
     def _selector_safe(self, selector: str) -> bool:
         """#536: no typed text, no login secret (also with its CSS escapes removed) and only safe hrefs."""
-        return (all(self._typed.scrub(s) == s and self._login_secrets.scrub(s) == s
+        return (all(self._typed.scrub(s, short_numbers=False) == s and self._login_secrets.scrub(s) == s
                     for s in (selector, _css_unescaped(selector)))
                 and _hrefs_safe(selector))
 
@@ -714,7 +714,7 @@ class Recorder:
             selector = plain
         if not _hrefs_safe(selector):
             return TYPED   # only a page's own call to the binding sends one with no safe plain selector
-        return self._login_secrets.scrub(self._typed.scrub(selector))
+        return self._login_secrets.scrub(self._typed.scrub(selector, short_numbers=False))
 
     def _admit_choices(self, selector: str, choices) -> dict | None:
         """#3: the options beside a clicked one, only when no text in them is typed, a login secret, an email, a phone or a
@@ -725,7 +725,9 @@ class Recorder:
         if (not isinstance(labels, list) or not isinstance(selectors, list) or not 2 <= len(labels) <= 50
                 or len(selectors) != len(labels) or not re.search(r":nth-of-type\(\d+\)$", selector)
                 or not all(isinstance(s, str) and 0 < len(s) <= 300 and self._selector_safe(s) for s in (group, *selectors))
-                or not all(isinstance(t, str) and t.strip() and len(t) <= 80 and self._sample(t) == t for t in labels)
+                or not all(isinstance(t, str) and t.strip() and len(t) <= 80
+                           and redact_sample(self._login_secrets.scrub(self._typed.scrub(t, short_numbers=False))) == t
+                           for t in labels)
                 or len({"".join(t.split()).lower() for t in labels}) != len(labels)):
             return None
         return {"selector": group, "labels": list(labels), "selectors": list(selectors)}
