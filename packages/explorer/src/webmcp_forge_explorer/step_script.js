@@ -216,22 +216,29 @@
   }
 
   // #3: a click on one of several options (two ticket bundles, a list of dates): the elements beside it with the same
-  // tag, each with its own text. {selector: the group, labels}, or null. The loader finds an option by its text.
+  // tag, each with its own text. {selector: the group, labels, selectors: one per option}, or null. The loader finds
+  // an option by its text; the drafter checks what each of them does.
   function choicesOf(el, sel) {
     var group = sel.replace(/:nth-of-type\(\d+\)$/, '');
     if (group === sel || !el.parentElement) return null;
-    var tagName = el.tagName, seen = {}, labels = [];
-    var all = Array.prototype.filter.call(el.parentElement.children, function (n) {
-      return n.tagName === tagName && n.getClientRects().length > 0;
-    });
+    var seen = {}, labels = [], selectors = [];
+    var same = Array.prototype.filter.call(el.parentElement.children, function (n) { return n.tagName === el.tagName; });
+    var isGroup = function (s) {   // finds these elements and no other one on the page
+      var found = document.querySelectorAll(s);
+      return found.length === same.length && same.every(function (n, i) { return n === found[i]; });
+    };
+    if (!isGroup(group)) group = selectorFor(el.parentElement, true) + ' > ' + el.tagName.toLowerCase();
+    if (!isGroup(group)) return null;
+    var all = same.filter(function (n) { return n.getClientRects().length > 0; });
     if (all.length < 2 || all.length > 50) return null;
     for (var i = 0; i < all.length; i++) {
-      var text = clean(all[i].textContent), key = text.replace(/\s+/g, '').toLowerCase();
-      if (!key || seen['=' + key]) return null;   // two with one text can not be told apart
+      var text = (all[i].textContent || '').replace(/\s+/g, ' ').trim(), key = text.replace(/\s+/g, '').toLowerCase();
+      if (!key || text.length > 80 || seen['=' + key]) return null;   // two with one text can not be told apart
       seen['=' + key] = true;
       labels.push(text);
+      selectors.push(selectorFor(all[i], true));
     }
-    return { selector: group, labels: labels };
+    return { selector: group, labels: labels, selectors: selectors };
   }
 
   function isCardField(el) {

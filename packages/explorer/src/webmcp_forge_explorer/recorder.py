@@ -717,16 +717,18 @@ class Recorder:
         return self._login_secrets.scrub(self._typed.scrub(selector))
 
     def _admit_choices(self, selector: str, choices) -> dict | None:
-        """#3: the options beside a clicked one, only for the selector that is kept and with no typed text in them (the
-        page's own scripts can call the binding too)."""
-        if not isinstance(choices, dict) or not isinstance(choices.get("labels"), list):
+        """#3: the options beside a clicked one, only when no text in them is typed, a login secret, an email, a phone or a
+        card number (the page's own scripts can call the binding too)."""
+        if not isinstance(choices, dict):
             return None
-        group, labels = choices.get("selector"), choices["labels"]
-        if (not isinstance(group, str) or not re.fullmatch(re.escape(group) + r":nth-of-type\(\d+\)", selector)
-                or not 2 <= len(labels) <= 50 or not all(isinstance(t, str) and 0 < len(t) <= 80 for t in labels)
-                or any(self._login_secrets.scrub(self._typed.scrub(t)) != t for t in labels)):
+        group, labels, selectors = (choices.get(k) for k in ("selector", "labels", "selectors"))
+        if (not isinstance(labels, list) or not isinstance(selectors, list) or not 2 <= len(labels) <= 50
+                or len(selectors) != len(labels) or not re.search(r":nth-of-type\(\d+\)$", selector)
+                or not all(isinstance(s, str) and 0 < len(s) <= 300 and self._selector_safe(s) for s in (group, *selectors))
+                or not all(isinstance(t, str) and t.strip() and len(t) <= 80 and self._sample(t) == t for t in labels)
+                or len({"".join(t.split()).lower() for t in labels}) != len(labels)):
             return None
-        return {"selector": group, "labels": list(labels)}
+        return {"selector": group, "labels": list(labels), "selectors": list(selectors)}
 
     # -- events (recorder thread) --------------------------------------
     def _on_step(self, source, payload) -> None:
@@ -778,7 +780,8 @@ class Recorder:
         self._step_passive[sid] = frozenset(self._passive)
         for rec in self._recs.values():
             rec.set_trigger(self._trigger)
-        self._write({"type": "step", **step})
+        # The options wait for the flow's end: a text typed later may be in them.
+        self._write({"type": "step", **{k: v for k, v in step.items() if k != "choices"}})
 
     def scrub_login_text(self, value):
         """`value` with the login's username, password and cookie values replaced by <typed>:

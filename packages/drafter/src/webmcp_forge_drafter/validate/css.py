@@ -241,6 +241,19 @@ class _SelectorIndex:
         for selector in (step.get("css_selector"), (step.get("choices") or {}).get("selector")):
             self.add(selector, step if item is None else item)
 
+    def with_options(self, action: dict[str, Any]) -> dict[str, Any]:
+        """#3: a dom_simulation whose click with a value may press any option of its group: the same action with a plain
+        click on each option after it, so each one is judged and not only the option the explorer clicked."""
+        if action["type"] != "dom_simulation":
+            return action
+        steps = []
+        for st in action["steps"]:
+            steps.append(st)
+            if st["op"] == "click" and st.get("value") is not None:
+                options = [o for s in self.same(st.get("selector")) if s.get("choices") for o in s["choices"]["selectors"]]
+                steps += [{"op": "click", "selector": o} for o in dict.fromkeys(options)]
+        return {**action, "steps": steps}
+
     @staticmethod
     def _join(*groups: list[Any]) -> list[Any]:
         seen: dict[int, Any] = {}

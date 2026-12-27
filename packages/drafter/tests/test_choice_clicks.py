@@ -5,6 +5,7 @@ import pytest
 
 from webmcp_forge_drafter.flow_tools import base_flow_tool
 from webmcp_forge_drafter.validate import validate_scan_result
+from webmcp_forge_drafter.validate.duplicates import _in_order, _step_keys
 from test_before_send import _fl20, _suggested, _tool, before_send_map, draft  # noqa: F401  (fixtures)
 from test_flow_editor import flow_map  # noqa: F401  (fixture)
 
@@ -17,7 +18,8 @@ def _a_choice(before_send_map):  # noqa: F811
     """The first click of fl20 chooses one of two bundles."""
     step = next(s for s in before_send_map["steps"] if s["id"] == "s20")
     step.update(css_selector=f"{GROUP}:nth-of-type(1)", label="5+1",
-                choices={"selector": GROUP, "labels": ["5+1", "9+2"]})
+                choices={"selector": GROUP, "labels": ["5+1", "9+2"],
+                         "selectors": [f"{GROUP}:nth-of-type(1)", f"{GROUP}:nth-of-type(2)"]})
 
 
 def _as_input(draft, **schema):  # noqa: F811
@@ -88,3 +90,41 @@ def test_a_declarative_form_on_a_filled_get_form_is_refused(draft, before_send_m
     tool["action"] = {"type": "declarative_form", "form_selector": "form#apply",
                       "fields": {"name": "input#your-name", "email": "input#your-email"}}
     assert any("a declarative_form submits form f20" in e for e in validate_scan_result(draft, before_send_map))
+
+
+# -- review fixes (Codex, 2026-12-27) ---------------------------------------------------------------------
+
+def test_an_option_that_is_the_forms_send_is_refused(draft, before_send_map):  # noqa: F811
+    """The explorer clicked Preview; the option beside it is Send."""
+    next(s for s in before_send_map["steps"] if s["id"] == "s20")["choices"]["selectors"][1] = "input#send"
+    _as_input(draft)
+    assert any("step input#send is the Send of form f20" in e for e in validate_scan_result(draft, before_send_map))
+
+
+def test_a_risky_option_makes_the_tool_ask(before_send_map):  # noqa: F811
+    next(f for f in before_send_map["forms"] if f["id"] == "f20")["risk"] = "irreversible"
+    flow = _fl20(before_send_map)
+    flow["outcome"] = "completed"
+    flow["tool"].update(consequential=False, inputs={"bundle": "s20"}, fixed=[])
+    flow["steps"] = ["s20"]
+    assert base_flow_tool(flow, before_send_map).tool["consequential"] is False
+    next(s for s in before_send_map["steps"] if s["id"] == "s20")["choices"]["selectors"][1] = "input#send"
+    assert base_flow_tool(flow, before_send_map).tool["consequential"] is True
+
+
+def test_an_enum_holds_only_the_options_of_the_tools_page(draft, before_send_map):  # noqa: F811
+    step = next(s for s in before_send_map["steps"] if s["id"] == "s20")
+    other = {**copy.deepcopy(step), "id": "s29", "page_id": "p1", "label": "Other"}
+    other["choices"]["labels"] = ["Other", "Third"]
+    before_send_map["steps"].append(other)
+    _as_input(draft, enum=["Other"])
+    assert any("'Other', which is not an option of" in e for e in _choice_errors(draft, before_send_map))
+    _as_input(draft, enum=["9+2"])
+    assert _choice_errors(draft, before_send_map) == []
+
+
+def test_a_tool_with_one_option_does_not_cover_a_tool_with_two():
+    steps = [AS_INPUT, {"op": "fill", "selector": "#x", "value": "a"}]
+    both = _step_keys(steps, {"bundle": {"type": "string", "enum": ["5+1", "9+2"]}})
+    one = _step_keys(steps, {"bundle": {"type": "string", "enum": ["5+1"]}})
+    assert _in_order(one, both) and not _in_order(both, one)

@@ -19,17 +19,19 @@ def _squash(text: str) -> str:
 
 
 def choice_click_errors(name: str, tool: dict[str, Any], props: dict[str, Any], steps_index: _SelectorIndex,
-                        review_notes: list[str]) -> list[str]:
+                        page_routes: dict[str, str], review_notes: list[str],
+                        known_exact_routes: set[str] | None = None) -> list[str]:
     """#3: a page sells two ticket bundles, and the explorer clicked one. A click with a `value` takes the option from an
-    input: the selector is the recorded group, the value one whole {{input}}, and an enum holds only recorded options.
+    input: the selector is the recorded group, the value one whole {{input}}, and an enum holds only options that every
+    recording on the tool's pages has.
     A tool with inputs that always clicks the same option is refused, unless a review note names the tool and the
     option."""
     errors: list[str] = []
-    for st in tool["action"]["steps"]:
+    for st, _, recorded, here in _walk_recorded(tool, steps_index, page_routes, known_exact_routes):
         if st["op"] != "click":
             continue
         sel = st.get("selector")
-        steps = [s for s in steps_index.same(sel) if s.get("choices")]
+        steps = [s for s in here or recorded if s.get("choices")]
         groups = [s["choices"] for s in steps if s["choices"]["selector"] == sel]
         if (value := st.get("value")) is None:
             if groups:
@@ -51,11 +53,11 @@ def choice_click_errors(name: str, tool: dict[str, Any], props: dict[str, Any], 
         if not isinstance(schema, dict) or schema.get("type") != "string":
             errors.append(f"{name}: the value of click {sel} must be one whole {{{{input}}}} of type string")
             continue
-        known = {_squash(t) for g in groups for t in g["labels"]}
-        wrong = [v for v in schema.get("enum") or [] if not isinstance(v, str) or _squash(v) not in known]
+        known = set.intersection(*({_squash(t) for t in g["labels"]} for g in groups))
+        wrong = [v for v in _choice_values(schema) or [] if not isinstance(v, str) or _squash(v) not in known]
         if wrong:
-            errors.append(f"{name}: input {match.group(1)} has {wrong[0]!r}, which is not an option of {sel}; copy the texts from "
-                          "get_flow's choices")
+            errors.append(f"{name}: input {match.group(1)} has {wrong[0]!r}, which is not an option of {sel} on each page the explorer saw; "
+                          "copy the texts from get_flow's choices, or use no enum when the options change")
     return list(dict.fromkeys(errors))
 
 

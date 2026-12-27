@@ -882,18 +882,23 @@ def test_choices_are_scrubbed_like_a_read(tmp_path):
 
 # -- #3: a click on one of several options keeps the options ------------------------------------
 def _choose(rec, labels, group="div.bundles > button", selector=None):
+    selectors = [f"{group}:nth-of-type({i + 1})" for i in range(len(labels))]
     rec._on_step({"page": None}, {"kind": "click", "css_selector": selector or f"{group}:nth-of-type(1)",
-                                  "label": "5+1", "value": "", "choices": {"selector": group, "labels": labels}})
+                                  "label": "5+1", "value": "",
+                                  "choices": {"selector": group, "labels": labels, "selectors": selectors}})
     return rec._export_steps(rec._steps)[-1]
 
 
 def test_a_click_keeps_the_options_beside_it(tmp_path):
     rec = _id_recorder(tmp_path)
-    assert _choose(rec, ["5+1", "9+2"])["choices"] == {"selector": "div.bundles > button", "labels": ["5+1", "9+2"]}
+    assert _choose(rec, ["5+1", "9+2"])["choices"] == {
+        "selector": "div.bundles > button", "labels": ["5+1", "9+2"],
+        "selectors": ["div.bundles > button:nth-of-type(1)", "div.bundles > button:nth-of-type(2)"]}
 
 
 @pytest.mark.parametrize("labels, selector", [
-    (["5+1"], None), (["5+1", 7], None), (["x" * 81, "9+2"], None), ("5+1", None), (["5+1", "9+2"], "button#other")])
+    (["5+1"], None), (["5+1", 7], None), (["x" * 81, "9+2"], None), ("5+1", None), (["5+1", "9+2"], "button#other"),
+    (["5+1", "alice@private.example"], None), (["5+1", "5 + 1"], None)])
 def test_options_a_page_script_made_up_are_dropped(tmp_path, labels, selector):
     assert "choices" not in _choose(_id_recorder(tmp_path), labels, selector=selector)
 
@@ -903,6 +908,7 @@ def test_options_with_a_text_typed_later_are_dropped_on_export(tmp_path):
     assert "choices" in _choose(rec, ["Quillfeather", "9+2"])
     _fill(rec, "Quillfeather")
     assert "choices" not in rec._export_steps(rec._steps)[0]
+    assert "Quillfeather" not in _log(rec, tmp_path)
 
 
 def test_the_agent_sees_the_options():

@@ -3014,8 +3014,11 @@ name (or `scan-result:`). An empty list means every claim traces back to the sit
 - **A click that chooses (#3, `choice_click_errors`):** a tool with inputs that always clicks the same option of a
   recorded group is refused (`always chooses '5+1', one of: 5+1 | 9+2`), unless a review note names the tool and
   the option. A `click` with a `value` must use the recorded group as its selector and one whole `{{input}}` of type
-  string as its value, and an enum of that input holds only recorded options. The group selector without a value
-  is refused.
+  string as its value, and an enum of that input holds only options that every recording on the tool's pages has. The
+  group selector without a value is refused. The approval and before-Send rules judge every option of the group, not only
+  the clicked one (`_SelectorIndex.with_options`): a group of Preview and Send is refused when Send is the Send of a form
+  left for the person. Not caught: what an option that nobody clicked really sends; the loader still asks the person
+  when its text has a risk word. An enum with only some of the options is accepted.
 - **One item page, then a read (#244):** a detail tool with no input before a `click` that the explorer
   saw open an item page (its `navigated_to`, templated, is a known route with a placeholder, such as
   `/products/{id}`) and that has an `extract` after it always reads that one item. Demostore's

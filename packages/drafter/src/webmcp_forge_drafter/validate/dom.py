@@ -129,7 +129,7 @@ def dom_simulation_errors(c: Draft, tool: dict[str, Any], ev: dict[str, Any], pr
             # templated the scanner's way first, so it matches /reservation/{id}).
             elif _norm(path_template(urlsplit(url).path or "/")) not in known_routes:
                 errors.append(f"{name}: navigate url {url} not observed")
-    errors += choice_click_errors(name, tool, props, steps_index, review_notes)
+    errors += choice_click_errors(name, tool, props, steps_index, page_routes, review_notes, page_exact_routes)
     errors += _search_read_errors(name, tool)
     errors += _first_click_page_errors(name, tool, site_map)
     errors += _opener_errors(name, tool, site_map, ev)

@@ -134,6 +134,18 @@ def sample_input(schema: dict) -> dict | None:
     return out
 
 
+def sample_args(tool: dict, site_map: dict | None) -> dict | None:
+    """sample_input, with a recorded option for an input that a click chooses with (#3): "xxxxxx" is on no page."""
+    schema = copy.deepcopy(tool["input_schema"])
+    for st in tool["action"].get("steps") or []:
+        prop = (schema.get("properties") or {}).get(str(st.get("value") or "").strip("{}"))
+        labels = [t for s in (site_map or {}).get("steps") or [] if (s.get("choices") or {}).get("selector") == st.get("selector")
+                  for t in s["choices"]["labels"]] if st.get("op") == "click" else []
+        if labels and prop is not None and not prop.get("enum"):
+            prop["enum"] = list(dict.fromkeys(labels))
+    return sample_input(schema)
+
+
 def concrete_route(tool: dict, pages: tuple[str, ...]) -> str | None:
     """A path to open the tool on: a route without {placeholders}, else a page of the site map that
     fits one (`/product/{id}` fits `/product/12`), else None."""
@@ -796,15 +808,16 @@ def replay_draft(draft: dict, site_url: str, browser, site_map: dict | None = No
             notes.append(f"{name}: not replayed, check by hand (it is consequential)")
             checks[name] = {"status": NOT_CHECKED, "reason": _not_run_reason(tool)}
             continue
+        args = sample_args(tool, site_map)
         first = replay_tool(browser, site_url, tool, out["manifest"], pages, writes, never_touch=never_touch, pings=pings,
-                             settle_ms=settle_ms, noise=noise)
+                             args=args, settle_ms=settle_ms, noise=noise)
         status, text = first
         notes.append({"passed": f"{name}: replay passed{on}",
                       "failed": f"{name}: replay failed{on}: {text} - fix or remove",
                       "unverified": f"{name}: not verified{on}: {text}",
                       "blocked": f"{name}: not replayed fully{on}: it tried to send {text}; check by hand"}[status])
         second = (replay_tool(browser, site_url, tool, out["manifest"], pages, writes, never_touch=never_touch, pings=pings,
-                             settle_ms=settle_ms, noise=noise)
+                             args=args, settle_ms=settle_ms, noise=noise)
                   if status == "passed" else None)
         checks[name] = dom_check(first, second, route)
         _note_pings(notes, name, pings)

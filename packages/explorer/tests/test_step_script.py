@@ -432,7 +432,18 @@ def test_a_click_on_one_of_several_options_sends_them_all(generated_page):
     _settle(page)
     step = [s for s in steps if s["kind"] == "click"][-1]
     assert step["choices"]["labels"] == ["5+1", "9+2"]
-    assert step["css_selector"] == step["choices"]["selector"] + ":nth-of-type(2)"
+    assert step["css_selector"] == step["choices"]["selector"] + ":nth-of-type(2)" == step["choices"]["selectors"][1]
     page.click("#twins button:nth-of-type(2)")   # two with one text can not be told apart
     _settle(page)
     assert [s for s in steps if s["kind"] == "click"][-1]["choices"] is None
+
+
+def test_the_group_never_finds_an_element_from_another_place(generated_page):
+    """#3: the one second <b> of the page: a bare "b" would also find the lone one."""
+    page, steps = generated_page
+    page.evaluate("""() => document.body.insertAdjacentHTML('beforeend',
+        '<div><b role="button">Show A</b><b role="button">Show B</b></div><p><b role="button">Help</b></p>')""")
+    page.click("text=Show B")
+    _settle(page)
+    choices = [s for s in steps if s["kind"] == "click"][-1]["choices"]
+    assert page.eval_on_selector_all(choices["selector"], "els => els.map(e => e.textContent)") == ["Show A", "Show B"]
