@@ -2,9 +2,10 @@
 from __future__ import annotations
 
 import json
+import unicodedata
 from typing import Any
 
-from ..output_fields import branches, item_shape, shape_at
+from ..output_fields import branches, is_index, item_shapes, shape_at
 from .common import _PAGING_WORDS, _SECRET_WORDS, _key_words
 
 # The keys whose value the loader hides (loader/src/05-secrets.js; a test keeps the two the same): such a field, or a
@@ -16,6 +17,7 @@ SECRET_KEY_ENDS = ("password", "secret", "secretkey", "secretaccesskey", "cookie
 
 
 def _is_secret(key: str) -> bool:
+    key = "".join(c for c in key if unicodedata.category(c) != "Cf" and c not in "\u3164\uffa0")   # the loader removes them
     plain = key.lower().replace("-", "").replace("_", "")
     if plain in SECRET_KEYS or plain.endswith(SECRET_KEY_ENDS):
         return True
@@ -25,7 +27,7 @@ def _is_secret(key: str) -> bool:
 
 def _through_a_list(items: list[dict[str, Any]], path: str) -> bool:
     keys = path.split(".")
-    return any(not key.isdecimal() and "items" in branch
+    return any(not is_index(key) and "items" in branch
                for item in items for i, key in enumerate(keys) if i
                for branch in branches(shape_at(item, ".".join(keys[:i]))))
 
@@ -39,7 +41,9 @@ def output_errors(name: str, action: dict[str, Any], shapes: list[dict[str, Any]
         return [f"{name}: only a read tool can have output (a GET, or a POST that the owner lists in read_posts): remove it"]
     if not shapes:
         return [f"{name}: output needs a saved JSON answer of this call, and the scan has none: remove output"]
-    items = [item for s in shapes if (item := item_shape(s, output)[0]) is not None]
+    if any(_is_secret(k) for k in output.get("from", "").split(".")):
+        return [f"{name}: output.from {output['from']} looks like a secret: remove output"]
+    items = [item for s in shapes for item, _ in item_shapes(s, output)]
     if not items:
         what = (f"output.from {output['from']} is not a list or an object in the saved answer" if "from" in output
                 else "the saved answer itself is not a list or an object")

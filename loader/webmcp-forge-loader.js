@@ -727,7 +727,8 @@
   }
   function pickFields(result, output, seen) {
     const fields = Object.entries(output.fields);
-    const from = output.from === undefined ? result.data : valueAt(result.data, output.from);
+    const data = scrubShapes(withoutHidden(result.data), readableCookies());
+    const from = output.from === undefined ? data : valueAt(data, visible(output.from));
     const list = Array.isArray(from);
     if (from === null || (list && from.length === 0)) {
       result.data = from;
@@ -735,7 +736,7 @@
     }
     const missing = new Set(fields.map(([name]) => name));
     const pick = (item) => Object.fromEntries(fields.flatMap(([name, path]) => {
-      const value = isObject(item) ? valueAt(item, path) : undefined;
+      const value = isObject(item) ? valueAt(item, visible(path)) : undefined;
       if (value === undefined) return [];
       missing.delete(name);
       return [[name, withoutHtml(value, seen)]];

@@ -14,6 +14,7 @@ import re
 from typing import Any
 
 _GONE = object()
+is_index = re.compile(r"0|[1-9][0-9]*").fullmatch   # as JavaScript names a list item: not "00"
 # A JSON string (also one that the cut left open), or a mark that opens, closes or separates
 _JSON_MARK = re.compile(r'"(?:[^"\\]|\\.)*(?:"|\\?\Z)|[\[\]{},]', re.S)
 
@@ -31,33 +32,32 @@ def shape_at(shape: dict[str, Any], path: str) -> dict[str, Any] | None:
     found = branches(shape)
     for key in path.split("."):
         found = [b for s in found for b in branches(
-            (s.get("properties") or {}).get(key) if "items" not in s else s["items"] if key.isdecimal() else None)]
+            (s.get("properties") or {}).get(key) if "items" not in s else s["items"] if is_index(key) else None)]
     if not found:
         return None
     return found[0] if len(found) == 1 else {"anyOf": found}
 
 
-def item_shape(shape: dict[str, Any], output: dict[str, Any]) -> tuple[dict[str, Any] | None, bool]:
-    """(the shape of one item, is it an item of a list) of what `from` names; (None, False) when it is neither a
-    list of objects nor an object."""
-    at = shape_at(shape, output["from"]) if "from" in output else shape
-    for s in branches(at):
+def item_shapes(shape: dict[str, Any], output: dict[str, Any]) -> list[tuple[dict[str, Any], bool]]:
+    """(the shape of one item, is it an item of a list) of each object and list of objects that `from` can be."""
+    found = []
+    for s in branches(shape_at(shape, output["from"]) if "from" in output else shape):
         items = [b for b in branches(s.get("items")) if "properties" in b]
         if items:
-            return items[0] if len(items) == 1 else {"anyOf": items}, True
-        if "properties" in s:
-            return s, False
-    return None, False
+            found.append((items[0] if len(items) == 1 else {"anyOf": items}, True))
+        elif "properties" in s:
+            found.append((s, False))
+    return found
 
 
 def picked_shape(shape: dict[str, Any], output: dict[str, Any]) -> dict[str, Any] | None:
     """The shape of the answer that the tool returns, with the new names, or None when `from` finds no fields."""
-    item, in_list = item_shape(shape, output)
-    if item is None:
-        return None
-    fields = {name: s for name, path in output["fields"].items() if (s := shape_at(item, path)) is not None}
-    picked = {"type": "object", "properties": fields}
-    return {"type": "array", "items": picked} if in_list else picked
+    found = []
+    for item, in_list in item_shapes(shape, output):
+        fields = {name: s for name, path in output["fields"].items() if (s := shape_at(item, path)) is not None}
+        picked = {"type": "object", "properties": fields}
+        found.append({"type": "array", "items": picked} if in_list else picked)
+    return {"anyOf": found} if len(found) > 1 else found[0] if found else None
 
 
 def _whole(sample: str) -> str:
@@ -92,9 +92,11 @@ def _parsed(sample: str) -> Any:
 
 def _value_at(value: Any, path: str) -> Any:
     for key in path.split("."):
+        if value is None:
+            return None
         if isinstance(value, dict) and key in value:
             value = value[key]
-        elif isinstance(value, list) and key.isdecimal() and int(key) < len(value):
+        elif isinstance(value, list) and is_index(key) and int(key) < len(value):
             value = value[int(key)]
         else:
             return _GONE
@@ -112,6 +114,8 @@ def kept_sample(sample: str, action: dict[str, Any]) -> str:
         data = _value_at(data, output["from"])
 
     def pick(item: Any) -> dict[str, Any]:
+        if not isinstance(item, dict):   # as in the loader
+            return {}
         found = ((name, _value_at(item, path)) for name, path in output["fields"].items())
         return {name: value for name, value in found if value is not _GONE}
 

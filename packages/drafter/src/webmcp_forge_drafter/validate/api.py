@@ -11,7 +11,7 @@ from webmcp_forge_schema.bodies import is_form_body
 from webmcp_forge_schema.sites import is_clean_origin, same_site, split_target
 from webmcp_forge_schema.units import body_action, request_families, site_host, url_origin
 from ..limits import MessageLimit
-from ..output_fields import kept_sample
+from ..output_fields import branches, item_shapes, shape_at
 from ..schema_gen import base_tool, body_keys, request_body_schema, structural_errors, template_keys
 
 from .approval import _chat_error, _chat_host
@@ -493,24 +493,35 @@ _STATUS_WORDS = frozenset({"sold", "soldout", "stock", "instock", "available", "
                            "remaining", "capacity"})
 
 
-def _status_keys(samples: list[str]) -> list[str]:
-    return list(dict.fromkeys(k for s in samples for k in _sample_keys(s) if any(w in _STATUS_WORDS for w in _key_words(k))))
+def _is_status(key: str) -> bool:
+    return any(w in _STATUS_WORDS for w in _key_words(key))
+
+
+def _shape_keys(shape: Any):
+    for s in branches(shape):
+        for key, inner in (s.get("properties") or {}).items():
+            yield key
+            yield from _shape_keys(inner)
+        yield from _shape_keys(s.get("items"))
 
 
 def _status_field_errors(name: str, tool: dict[str, Any], req: dict[str, Any],
-                         candidates: list[dict[str, Any]]) -> list[str]:
+                         candidates: list[dict[str, Any]], shapes: list[dict[str, Any]]) -> list[str]:
     """A GET whose recorded answer has status or count keys names at least one of them in its description,
-    so the calling agent knows how to read them ("sold out when seatsSold >= seatsSoldLimit")."""
+    so the calling agent knows how to read them ("sold out when seatsSold >= seatsSoldLimit"). With `output` (#4)
+    it returns at least one of them (also of those after the cut of the sample: `shapes`), and names the new name."""
     if req["method"] != "GET":
         return []
-    samples = [r.get("response_sample") or "" for r in candidates]
-    keys = _status_keys(samples)
-    if keys and (output := tool["action"].get("output")):   # #4: the agent sees only the picked fields, by their new names
-        dropped = ", ".join(keys[:6])
-        keys = [new for new, path in output["fields"].items() if path.rsplit(".", 1)[-1] in keys]
-        keys = list(dict.fromkeys(keys + _status_keys([kept_sample(s, tool["action"]) for s in samples])))
-        if not keys:
-            return [f"{name}: its answer has status or count fields ({dropped}); add one to output.fields"]
+    keys = list(dict.fromkeys(k for r in candidates for k in _sample_keys(r.get("response_sample") or "") if _is_status(k)))
+    if output := tool["action"].get("output"):
+        dropped = list(dict.fromkeys(keys + [k for s in shapes for k in _shape_keys(s) if _is_status(k)]))
+        # by the site's own key, never by the new name: "available" may be the new name of a title
+        keys = [new for new, path in output["fields"].items() if _is_status(path.rsplit(".", 1)[-1])]
+        picked = [at for s in shapes for item, _ in item_shapes(s, output) for path in output["fields"].values()
+                  if (at := shape_at(item, path))]
+        keys = list(dict.fromkeys(keys + [k for at in picked for k in _shape_keys(at) if _is_status(k)]))
+        if dropped and not keys:
+            return [f"{name}: its answer has status or count fields ({', '.join(dropped[:6])}); add one to output.fields"]
     # A whole name only, so "unavailable" does not name the key "available".
     if not keys or any(re.search(rf"(?<![\w]){re.escape(k)}(?![\w])", tool["description"], re.I) for k in keys):
         return []
@@ -763,8 +774,9 @@ def api_call_errors(c: Draft, tool: dict[str, Any], ev: dict[str, Any], props: d
         errors += _encoding_errors(name, req, candidates)
         errors += _untrusted_hint_errors(name, tool, candidates)
         errors += _secret_answer_errors(name, req, candidates, _public_answer_keys(req, site_map))
-        errors += _status_field_errors(name, tool, req, candidates)
-        errors += output_errors(name, action, answer_shapes(req, site_map, families),
+        shapes = answer_shapes(req, site_map, families)
+        errors += _status_field_errors(name, tool, req, candidates, shapes)
+        errors += output_errors(name, action, shapes,
                                 req["method"] == "GET" or read_post_call(req, *site_read_posts(site_map)))
     errors += _target_host_errors(name, req, expected_origin)
     errors += _pinned_constant_errors(name, req, review_notes)

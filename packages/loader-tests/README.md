@@ -319,7 +319,7 @@ the agent  "data": [{"show_id": 5001, "name": "Sample band", "date": "2027-01-04
 ```
 
 **Mask first, then pick** (`pickFields` in `06-site-text.js`, called by `runApiCall`). The loader hides the value of a
-key such as `db_password` because of that key. A new name (`code`) would lose the reason, so the pick reads only the
+key such as `db_password` because of that key (hidden characters go out first, so a split key does not get past). A new name (`code`) would lose the reason, so the pick reads only the
 masked data. The whole answer is also cleaned and scrubbed again at the end, as every answer is.
 
 | Case | What the agent gets |
@@ -336,7 +336,8 @@ masked data. The whole answer is also cleaned and scrubbed again at the end, as 
 **HTML becomes text** in each picked string that has a tag or a comment, also inside a picked list or object. A text
 such as `a < b` has no tag, so it does not change. Known limits: the address of a link is lost, only the common entities
 (`&amp;`, `&nbsp;`, ...) are decoded, an entity in a text with no tag stays, and a `<` that is no tag, in a text that
-also has tags, can take the words after it up to the next `>`.
+also has tags, can take the words after it up to the next `>`. HTML more than 64 levels deep in a
+picked object stays.
 
 Each row of the table has a test. `test_the_answer_is_less_than_half` measures 100 invented shows.
 

@@ -108,3 +108,15 @@ def test_the_answer_is_less_than_half(answer):
     item = {**SHOW, "internal_code": "x" * 30, "note": "<p></p>" * 15}
     body = shows(*[{**item, "id": i} for i in range(100)])
     assert len(json.dumps(answer(body))) < len(json.dumps(answer(body, None))) / 2
+
+
+@pytest.mark.parametrize("output", [
+    {"fields": {"name": "pass\u200bword"}},
+    {"from": "pass\u200bword", "fields": {"name": "x"}},
+    {"fields": {"name": "in.pass\u200bword"}},
+])
+def test_a_hidden_character_in_a_secret_key_does_not_get_past_the_mask(answer, output):
+    """Codex review: the first scrub does not know the split key, and the pick then drops it."""
+    out = answer({"pass\u200bword": {"x": "hunter22"} if "from" in output else "hunter22",
+                  "in": {"pass\u200bword": "hunter22"}}, output)
+    assert "hunter22" not in json.dumps(out)

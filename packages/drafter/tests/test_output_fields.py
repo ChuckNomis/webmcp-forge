@@ -168,3 +168,41 @@ def test_a_post_that_the_owner_lists_as_a_read_may_have_output(example_result, s
     tool["action"]["output"] = {"fields": {"booking_id": "bookingid"}}
     site_map["scan"]["read_posts"] = [tool["action"]["request"]["path"]]
     assert not [e for e in validate_scan_result(example_result, site_map) if "only a read tool" in e]
+
+
+# ---- Codex review ----
+
+
+@pytest.mark.parametrize("output", [{"fields": {"name": "pass\u200bword"}}, {"from": "pass\u200bword", "fields": {"name": "x"}}])
+def test_a_secret_key_with_a_hidden_character_is_refused(output):
+    shape = {"type": "object", "properties": {"pass\u200bword": {"type": "object", "properties": {"x": {}}}}}
+    [error] = output_errors("X", {"type": "api_call", "output": output}, [shape], True)
+    assert "looks like a secret" in error
+
+
+@pytest.mark.parametrize("index", ["00", "\u0660"])
+def test_an_index_is_written_as_javascript_reads_it(index):
+    assert shape_at({"type": "array", "items": ITEM}, f"{index}.id") is None
+    assert json.loads(kept_sample('[{"id": 3}]', {"output": {"fields": {"x": f"{index}.id"}}})) == [{}]
+    assert kept_sample('{"xs": [{"id": 3}]}', {"output": {"fields": {"x": f"xs.{index}.id"}}}) == "{}"
+    assert shape_at({"type": "object", "properties": {index: {"type": "string"}}}, index) == {"type": "string"}
+
+
+def test_an_item_that_is_not_an_object_gives_nothing_as_in_the_loader():
+    action = {"output": {"fields": {"show_id": "0"}}}
+    assert json.loads(kept_sample('[[4100], [4200], {"0": 11}]', action)) == [{}, {}, {"show_id": 11}]
+
+
+def test_a_path_through_null_is_null_as_in_the_loader():
+    assert json.loads(kept_sample('{"a": null}', {"output": {"fields": {"x": "a.b"}}})) == {"x": None}
+
+
+def test_a_list_and_an_object_at_from_are_both_read():
+    one = {"type": "object", "properties": {"id": {"type": "integer"}}}
+    many = {"type": "array", "items": {"type": "object", "properties": {"code": {"type": "string"}}}}
+    shape = {"type": "object", "properties": {"payload": {"anyOf": [one, many]}}}
+    output = {"from": "payload", "fields": {"show_id": "id", "code": "code"}}
+    assert picked_shape(shape, output) == {"anyOf": [
+        {"type": "object", "properties": {"show_id": {"type": "integer"}}},
+        {"type": "array", "items": {"type": "object", "properties": {"code": {"type": "string"}}}}]}
+    assert output_errors("X", {"type": "api_call", "output": output}, [shape], True) == []

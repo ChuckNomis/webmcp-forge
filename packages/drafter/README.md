@@ -785,7 +785,7 @@ returns only `show_id` and `name` (`schema/README.md` and `loader-tests/README.m
 - `picked_shape(shape, output)`: the shape of the answer that the tool returns. `output_schemas.py` writes it.
 - `kept_sample(sample, action)`: the saved sample as the tool returns it. `id_sources.py` and `same_data.py` read it.
   A sample that was cut at 2000 characters keeps its complete values: code closes the open brackets and drops the
-  last half value. So `venue.id` is never taken for the show's `id`.
+  last half value. So `venue.id` is never taken for the show's `id`. Known limit: HTML stays in this text.
 
 The prompt (`API_RULES`) tells the model to keep every id that another tool takes and every status or count field.
 The validator (`output_errors` in `validate/output.py`) refuses an `output` when:
@@ -799,7 +799,9 @@ The validator (`output_errors` in `validate/output.py`) refuses an `output` when
   test keeps the two the same. `next_token` (paging) and `sessions` are not secrets.
 
 It reads the shape, not the sample, because a sample stops at 2000 characters. The rule about status fields (#613) reads
-the new names: `tickets_sold` must be in the description, and an `output` that drops every such field is refused.
+the new names: `tickets_sold` must be in the description, and an `output` that drops every such field is refused. It
+looks at the site's own keys, in the sample and in the shape, so a title with the new name `available` does not count.
+At least one such field must stay, not all: which ones are useful is a rule of the prompt only.
 
 Limit: two inputs of one tool can have the same picked fields. The replay compares the whole answers then
 (`explorer/README.md`).

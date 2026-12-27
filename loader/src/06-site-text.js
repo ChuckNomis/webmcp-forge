@@ -150,8 +150,9 @@
     if (text.length > MAX_ERROR_CHARS) result.truncated = true;
   }
 
-  // #4: the picked fields of an answer (the manifest's `output`), each under its new name. `result.data` is masked
-  // already, and must be: scrubShapes hides a value because of its key ("db_password"), which a new name would lose.
+  // #4: the picked fields of an answer (the manifest's `output`), each under its new name. Masked before the pick:
+  // scrubShapes hides a value because of its key ("db_password"), which a new name would lose. Hidden characters go
+  // out before that, or a split key ("pass" + U+200B + "word") would get past the mask.
   // A field that no item has is named in missing_fields (the manifest's own names, so outside `data`).
   const HTML_TAG = /<!--|<\/?[a-z][^<>]*>/i;                // no "<" inside a tag, so many "<" cost one pass
   function withoutHtml(value, seen, depth = 0) {
@@ -165,7 +166,8 @@
   }
   function pickFields(result, output, seen) {
     const fields = Object.entries(output.fields);
-    const from = output.from === undefined ? result.data : valueAt(result.data, output.from);
+    const data = scrubShapes(withoutHidden(result.data), readableCookies());
+    const from = output.from === undefined ? data : valueAt(data, visible(output.from));
     const list = Array.isArray(from);
     if (from === null || (list && from.length === 0)) {
       result.data = from;
@@ -173,7 +175,7 @@
     }
     const missing = new Set(fields.map(([name]) => name));
     const pick = (item) => Object.fromEntries(fields.flatMap(([name, path]) => {
-      const value = isObject(item) ? valueAt(item, path) : undefined;
+      const value = isObject(item) ? valueAt(item, visible(path)) : undefined;
       if (value === undefined) return [];
       missing.delete(name);
       return [[name, withoutHtml(value, seen)]];
