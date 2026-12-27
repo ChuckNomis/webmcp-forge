@@ -624,10 +624,13 @@ def api_check(browser, site_url: str, tool: dict, manifest: dict, pages: tuple[s
         if len(inputs) < 2:
             sent = "no input" if not inputs else "only one input"
             return {"status": NOT_CHECKED, "reason": f"the scan sent {sent} to it; two different inputs are needed"}
+    output = tool["action"].get("output")
     answers = []
-    for args in inputs:
+
+    def call(called: dict, args: dict) -> dict | None:
+        """One call: the check when it settles the tool, else None and its data in `answers`."""
         answer: dict = {}
-        status, text = replay_tool(browser, site_url, tool, manifest, pages, writes, args=args, answer=answer,
+        status, text = replay_tool(browser, site_url, called, manifest, pages, writes, args=args, answer=answer,
                                    never_touch=never_touch, read_posts=read_posts, pings=pings, settle_ms=settle_ms,
                                    noise=noise)
         if status == "failed" or (status == "passed" and answer.get("status") != 200):
@@ -638,9 +641,26 @@ def api_check(browser, site_url: str, tool: dict, manifest: dict, pages: tuple[s
         if answer.get("web_page"):   # #688: a web page where data was expected (#581): a login page, or a path the site lost
             sent = f", after a redirect to {answer['redirected_to']}" if answer.get("redirected_to") else ""
             return {"status": FAILED, "reason": f"the call with {_text(args)} answered with a web page, not data{sent}"}
+        if called["action"].get("output"):   # #4: every picked field must be there
+            if answer.get("truncated"):
+                return {"status": FAILED, "reason": f"the call with {_text(args)} got an answer that is too large to pick fields from"}
+            if answer.get("missing_fields"):
+                gone = ", ".join(f"{name} ({output['fields'].get(name)})" for name in answer["missing_fields"])
+                return {"status": FAILED, "reason": f"the call with {_text(args)} got an answer that has no field {gone}"}
         answers.append(json.dumps(answer.get("data"), sort_keys=True))
+        return None
+
+    for args in inputs:
+        if check := call(tool, args):
+            return check
     if len(answers) == 1:
         return {"status": PASSED, "reason": "one call (it has no inputs) answered 200"}
+    if answers[0] == answers[1] and output:   # #4: the picked fields can be equal where the whole answers differ
+        answers.clear()
+        whole = {**tool, "action": {k: v for k, v in tool["action"].items() if k != "output"}}
+        for args in inputs:
+            if check := call(whole, args):
+                return check
     if answers[0] == answers[1]:
         return {"status": FAILED, "reason": f"the calls with {_text(inputs[0])} and {_text(inputs[1])} got the same "
                                             "answer, so the input may not reach the site"}

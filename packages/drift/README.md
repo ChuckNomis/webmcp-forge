@@ -118,7 +118,8 @@ rules are the loader's own: `try_routes.py` is a copy of `route_matches` and `br
     site record's `read_posts`: the loader's own rules for the inputs decide that address, so `7.0` is `7`) whose answer is a whole web page (`web_page: true`, #581: a login page,
     or the site's own page for a path it no longer knows) is an error: `error: a read tool answered with a web page, not
     data, after a redirect to /… (HTTP 200): Log in to your account` (#688, `reads_only` in `try_run.py`). A write keeps
-    its `ok`: a form POST that ends on a thank-you page did work;
+    its `ok`: a form POST that ends on a thank-you page did work. An answer that does not have a field that the tool's
+    `output` picks (#4) is an error too: `error: the answer has no field date (HTTP 200)`;
   - the **requests in three lists**: *sent by the tool* (the loader's own request for this call; a form's submit; a plan
     `request`), *the site's reaction* (same-site requests that followed the tool's click or fill), and *background* (other hosts:
     pixels, trackers, chat; collapsed, shown as a count). A POST the site record lists in `read_posts` gets `"read_post": true`
@@ -260,7 +261,7 @@ then for each tool on that page:
 | Tool | What the check does | Result |
 |---|---|---|
 | Any tool | Is it registered by the loader on that page, and is the page the visitor is on (its address when the tool is checked: a single-page app's router may have moved it after the load) one of the tool's `available_on` routes? (The loader decides from the page's address, so a moved page or a changed route shows here. Since #467 the loader offers a form tool with a fixed page on every page, only to open its page, so being registered on a page that `/reserve` now redirects to is not enough.) | not registered, or `it is not on its own page: /book is not one of ['/reserve'] ...`: `broken` |
-| A **plain read**: a `GET` `api_call` that the manifest does not mark `consequential` or `requires_end_user_approval`, that has no `request.auth` and no `navigate_to`, and whose address and name do not say delete, cancel or log out | **Called once** with its saved sample (or with `{}` when it needs no input), 500 ms after the call before. If the loader says `rate_limited` (it allows 30 calls in 10 seconds), the check waits as long as it says and asks once more | answer `ok` and HTTP 2xx: `ok`. HTTP 4xx/5xx, a timeout, an error: `broken`. A whole web page where data was expected (`web_page: true`, #581: a login page, or the site's own page for a path it no longer knows): `broken`, also after a redirect, which the reason names (`GET /api/orders answered with a web page, not data, after a redirect to /…`, #688). The check has no login, so a read behind a cookie login is `broken` here, as an HTTP 401 is. No sample for a tool that needs input: `not_checked` ("not called (no sample)") |
+| A **plain read**: a `GET` `api_call` that the manifest does not mark `consequential` or `requires_end_user_approval`, that has no `request.auth` and no `navigate_to`, and whose address and name do not say delete, cancel or log out | **Called once** with its saved sample (or with `{}` when it needs no input), 500 ms after the call before. If the loader says `rate_limited` (it allows 30 calls in 10 seconds), the check waits as long as it says and asks once more | answer `ok` and HTTP 2xx: `ok`. HTTP 4xx/5xx, a timeout, an error: `broken`. A whole web page where data was expected (`web_page: true`, #581: a login page, or the site's own page for a path it no longer knows): `broken`, also after a redirect, which the reason names (`GET /api/orders answered with a web page, not data, after a redirect to /…`, #688). The check has no login, so a read behind a cookie login is `broken` here, as an HTTP 401 is. A tool with `output` (#4) whose answer does not have a picked field: `broken` (`GET /api/shows answered, but it has no field name (shows: title): did the site rename it?`), also when the answer is too large to pick from. No sample for a tool that needs input: `not_checked` ("not called (no sample)") |
 | A **form** (`declarative_form`) | Counts what its selectors match. **Never submitted.** | see "Selector rules" |
 | A **DOM tool** (`dom_simulation`) | Counts what its steps' selectors match. **Never clicked or filled.** | see "Selector rules" |
 | Everything else: a `POST`, `PUT`, `PATCH` or `DELETE`, a `GET` that is consequential or asks first, a `bridge_call` | **Never called** | `not_checked`, with the reason ("writes (POST /api/waitlist): never called") |
@@ -564,8 +565,10 @@ check's: it has no `available_on`, so the check looks for its `#clear-history` b
 - **No login.** A page behind a login (it sends the visitor to a log-in page) makes its tools `not_checked`, and so does
   a tool with `request.auth`. A plain read that is called and gets the log-in page as its answer (`web_page: true`) is
   `broken` (#688), as an HTTP 401 is. The test account (A3, #143) would let the check log in.
-- **The answer's shape is not checked.** A read counts as `ok` when it answers 2xx with data (not a web page, #688),
-  even if the JSON changed shape. An
+- **The answer's shape is checked only for a tool with `output` (#4).** Its picked fields must be there. Known limit: a
+  small answer in which no item has an optional field (one show with no price) is reported as `broken`, although the
+  site renamed nothing; choose a sample whose items have it. Any other read counts as `ok` when it answers 2xx with
+  data (not a web page, #688), even if the JSON changed shape. An
   `expect` in the sample (keys the answer must have) would catch that.
 - A bridge tool's method (`window.__toolBridge.<method>`) and a CSRF token's source (the cookie, meta tag or input) could be
   checked for existence without calling anything. Not built.

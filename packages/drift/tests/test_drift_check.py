@@ -150,3 +150,30 @@ def test_the_loaders_other_limits_are_not_the_sites_answer_either(error):
     result, view = called({"result": {"ok": False, "error": error}})
 
     assert len(view.calls) == 1 and result.status == NOT_CHECKED and "not judged" in result.reason
+
+
+# ---- output fields (#4) ----
+
+
+def picking(**output):
+    tool = get_tool("get_menu", "/api/menu")
+    tool["action"]["output"] = output
+    return tool
+
+
+def test_a_picked_field_that_the_site_renamed_is_drift():
+    tool = picking(**{"from": "data.shows", "fields": {"show_id": "id", "date": "schedule.date"}})
+    result, _ = called({"result": {"ok": True, "status": 200, "missing_fields": ["date"], "data": [{"show_id": 1}]}}, tool=tool)
+
+    assert result.status == BROKEN
+    assert result.reason == ("GET /api/menu answered, but it has no field date (data.shows: schedule.date): "
+                             "did the site rename it?")
+
+
+def test_a_cut_answer_is_drift_only_for_a_tool_that_picks_fields():
+    cut = {"result": {"ok": True, "status": 200, "truncated": True, "data": '{"a'}}
+
+    result, _ = called(cut, tool=picking(fields={"a": "a"}))
+    assert result.status == BROKEN and "is too large to pick fields from" in result.reason
+    result, _ = called(cut)
+    assert result.status == OK

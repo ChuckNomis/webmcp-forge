@@ -167,6 +167,8 @@ def short_answer(result: Any, read: bool = False) -> tuple[bool, str]:
         return False, f"error: {result.get('error') or 'the tool failed'}{extra}"[:300]
     if isinstance(result, dict) and result.get("ok") is True:
         status = f" (HTTP {result['status']})" if result.get("status") else ""
+        if result.get("missing_fields"):   # #4: picked fields that the site's answer does not have
+            return False, f"error: the answer has no field {', '.join(result['missing_fields'])}{status}"[:300]
         data = result.get("data")
         if data is None:
             return True, f"ok{status}"

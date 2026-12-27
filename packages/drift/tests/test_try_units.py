@@ -700,3 +700,9 @@ def test_a_listed_read_post_is_marked_in_the_report(body, marked):
     request = SimpleNamespace(url=site + "api/", method="POST", resource_type="fetch", post_data=body,
                               post_data_buffer=body.encode(), headers={"content-type": "application/x-www-form-urlencoded"})
     assert TrySession._entry(me, request).get("read_post", False) is marked
+
+
+def test_an_answer_without_a_picked_field_failed():
+    """#4: the loader names the picked fields that the answer does not have."""
+    answer = {"ok": True, "status": 200, "missing_fields": ["date", "name"], "data": []}
+    assert short_answer(answer) == (False, "error: the answer has no field date, name (HTTP 200)")

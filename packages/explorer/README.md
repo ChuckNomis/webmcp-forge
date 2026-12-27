@@ -2256,7 +2256,10 @@ Every tool of the draft gets one entry, in the order of the tools (`replay_draft
   - `failed`: a call answered another status (`the call with {"city": "a"} answered 404`), a call answered
     with a whole web page where data was expected (`web_page: true`, #581: a login page, or the site's own page
     for a path it no longer knows; `the call with {} answered with a web page, not data, after a redirect to /…`,
-    #688), or the two answers are the same.
+    #688), or the two answers are the same. A tool with `output` (#4) also fails when the answer does not have a picked
+    field (`the call with {} got an answer that has no field dish (gone)`) or is too large to pick from. When the picked
+    fields of the two answers are equal, the two calls are made again without `output`, and the whole answers are
+    compared: two shows can have the same price.
   - `not checked`: the scan sent fewer than two different inputs, or the replay could not judge a call
     (the same reasons as "not verified" above, or the call tried to send a write).
 - **A POST the permission file lists as a read** (#484, `plain_read`): an `api_call` POST whose exact path is in
