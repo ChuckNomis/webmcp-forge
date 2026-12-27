@@ -1,6 +1,6 @@
   // 06-site-text.js: Text from the site is data, never instructions (#127): hidden characters removed, a web page
-  // where data was expected turned into its short text (#581), error answers cut short, where a redirect went, and the
-  // checks of a request body.
+  // where data was expected turned into its short text (#581), error answers cut short, the picked fields of an
+  // answer (#4), where a redirect went, and the checks of a request body.
   // All parts share one scope: `webmcp-forge-publish build-loader` joins loader/src/*.js in name order into
   // loader/webmcp-forge-loader.js.
   // ---- text from the site: data for the agent, never instructions (#127) ----
@@ -148,6 +148,39 @@
     result.note = WEB_PAGE_NOTE;
     result.data = text.slice(0, MAX_ERROR_CHARS);
     if (text.length > MAX_ERROR_CHARS) result.truncated = true;
+  }
+
+  // #4: the picked fields of an answer (the manifest's `output`), each under its new name. `result.data` is masked
+  // already, and must be: scrubShapes hides a value because of its key ("db_password"), which a new name would lose.
+  // A field that no item has is named in missing_fields (the manifest's own names, so outside `data`).
+  const HTML_TAG = /<!--|<\/?[a-z][^<>]*>/i;                // no "<" inside a tag, so many "<" cost one pass
+  function withoutHtml(value, seen, depth = 0) {
+    if (typeof value === "string") {
+      const shown = visible(value);                         // first: a hidden character can split a tag
+      return HTML_TAG.test(shown) ? cleanPageText(shown, seen) : value;
+    }
+    if (value === null || typeof value !== "object" || depth >= MAX_SHAPE_DEPTH) return value;
+    if (Array.isArray(value)) return value.map((v) => withoutHtml(v, seen, depth + 1));
+    return Object.fromEntries(Object.entries(value).map(([k, v]) => [k, withoutHtml(v, seen, depth + 1)]));
+  }
+  function pickFields(result, output, seen) {
+    const fields = Object.entries(output.fields);
+    const from = output.from === undefined ? result.data : valueAt(result.data, output.from);
+    const list = Array.isArray(from);
+    if (from === null || (list && from.length === 0)) {
+      result.data = from;
+      return;
+    }
+    const missing = new Set(fields.map(([name]) => name));
+    const pick = (item) => Object.fromEntries(fields.flatMap(([name, path]) => {
+      const value = isObject(item) ? valueAt(item, path) : undefined;
+      if (value === undefined) return [];
+      missing.delete(name);
+      return [[name, withoutHtml(value, seen)]];
+    }));
+    if (list) result.data = from.map(pick);
+    else result.data = isObject(from) ? pick(from) : null;
+    if (missing.size) result.missing_fields = [...missing];
   }
 
   // Where a followed redirect went (#581): the path, never the query. It is the site's text outside `data`, and a

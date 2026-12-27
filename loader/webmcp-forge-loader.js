@@ -2,7 +2,7 @@
 (() => {
   "use strict";
   const LOG = "[webmcp-forge]";
-  const LOADER_VERSION = "1.1.0";
+  const LOADER_VERSION = "1.2.0";
 
   const ownFetch = window.fetch.bind(window);
   const OwnRequest = window.Request;
@@ -715,6 +715,36 @@
     if (text.length > MAX_ERROR_CHARS) result.truncated = true;
   }
 
+  const HTML_TAG = /<!--|<\/?[a-z][^<>]*>/i;                // no "<" inside a tag, so many "<" cost one pass
+  function withoutHtml(value, seen, depth = 0) {
+    if (typeof value === "string") {
+      const shown = visible(value);                         // first: a hidden character can split a tag
+      return HTML_TAG.test(shown) ? cleanPageText(shown, seen) : value;
+    }
+    if (value === null || typeof value !== "object" || depth >= MAX_SHAPE_DEPTH) return value;
+    if (Array.isArray(value)) return value.map((v) => withoutHtml(v, seen, depth + 1));
+    return Object.fromEntries(Object.entries(value).map(([k, v]) => [k, withoutHtml(v, seen, depth + 1)]));
+  }
+  function pickFields(result, output, seen) {
+    const fields = Object.entries(output.fields);
+    const from = output.from === undefined ? result.data : valueAt(result.data, output.from);
+    const list = Array.isArray(from);
+    if (from === null || (list && from.length === 0)) {
+      result.data = from;
+      return;
+    }
+    const missing = new Set(fields.map(([name]) => name));
+    const pick = (item) => Object.fromEntries(fields.flatMap(([name, path]) => {
+      const value = isObject(item) ? valueAt(item, path) : undefined;
+      if (value === undefined) return [];
+      missing.delete(name);
+      return [[name, withoutHtml(value, seen)]];
+    }));
+    if (list) result.data = from.map(pick);
+    else result.data = isObject(from) ? pick(from) : null;
+    if (missing.size) result.missing_fields = [...missing];
+  }
+
   function redirectedTo(address, manifest) {
     let url;
     try { url = new URL(address); } catch { return undefined; }
@@ -859,13 +889,18 @@
   const mayGetPass = (origin, auth, manifest) =>
     origin === location.origin || ((auth.send_to ?? []).includes(origin) && isAllowed(new URL(origin), manifest));
 
-  function jsonAt(text, path) {
-    let value;
-    try { value = ownParse(text); } catch { return undefined; }
+  function valueAt(value, path) {
     for (const key of path.split(".")) {
-      if (value === null || typeof value !== "object" || !Object.hasOwn(value, key)) return undefined;
+      if (value === null) return null;
+      if (typeof value !== "object" || !Object.hasOwn(value, key)) return undefined;
       value = value[key];
     }
+    return value;
+  }
+
+  function jsonAt(text, path) {
+    let value;
+    try { value = valueAt(ownParse(text), path); } catch { return undefined; }
     return typeof value === "string" || typeof value === "number" ? String(value) : undefined;
   }
 
@@ -1178,6 +1213,7 @@
     const seen = { raw: whole ?? data, json: /^\s*"/.test(text), forms: secrets.length ? formsOf(secrets) : [], mask };
     if (res.status >= 400) shortenError(result, res, seen);
     else asPageText(result, res, seen);                                 // a whole web page, not data (#581)
+    if (isObject(tool.action.output) && res.ok && !result.truncated && !result.web_page) pickFields(result, tool.action.output, seen);
 
     const { navigate_to: navigateTo } = tool.action;
     if (navigateTo && res.ok) {
@@ -2578,7 +2614,8 @@
       type: "object",
       properties: {
         ok: { type: "boolean" }, error: { type: "string" }, status: { type: "integer" },
-        source: { const: "site" }, untrusted: { const: true }, truncated: { type: "boolean" }, data: {},
+        source: { const: "site" }, untrusted: { const: true }, truncated: { type: "boolean" },
+        missing_fields: { type: "array", items: { type: "string" } }, data: {},
       },
     };
     if (isObject(tool.output_schema)) {

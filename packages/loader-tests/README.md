@@ -66,7 +66,7 @@ uv run webmcp-forge-publish build-loader --check      # write nothing; exit 1 if
   | `03-risk.js` | What the loader itself finds risky (#123): DELETE, risk and money words, steps only the person may do (#418); the cancel signal and reading an answer up to a cap |
   | `04-csrf.js` | The CSRF token, header rules, the scrub of the secrets a call sent (#124) |
   | `05-secrets.js` | Secrets found by their shape (#124) |
-  | `06-site-text.js` | Site text is data (#127): hidden characters, a web page as short text (#581), short errors, body checks |
+  | `06-site-text.js` | Site text is data (#127): hidden characters, a web page as short text (#581), short errors, the picked fields (#4), body checks |
   | `07-auth.js` | The login pass: the `auth` block, where the pass comes from, how long it is kept |
   | `08-api-call.js` | The `api_call` executor |
   | `09-bridge.js` | The `bridge_call` executor |
@@ -279,7 +279,7 @@ MCP servers and Shopify's WebMCP tools answer (#420). Both are made from one cop
     content: { type: "array", ... },
     structuredContent: {
       type: "object",                // no required key: the person's "no" ({cancelled, reason}) has no ok
-      properties: { ok, error, status, source, untrusted, truncated, data },
+      properties: { ok, error, status, source, untrusted, truncated, missing_fields, data },
       // only when the manifest's tool has an output_schema (the drafter writes it, see drafter/README.md):
       if: { ok is true and no truncated },
       then: { properties: { data: { anyOf: [<output_schema>, { type: "string" }] } } },
@@ -306,6 +306,39 @@ MCP servers and Shopify's WebMCP tools answer (#420). Both are made from one cop
   which becomes the mask text; a key the loader renames (it held hidden characters or a secret) onto another key
   of the schema; a part of the answer deeper than 64 levels (masked whole). The drafter writes 6 levels at most.
 - An older Chrome ignores the field (an unknown member of the tool dictionary), so nothing breaks there.
+
+## Output fields (`tests/test_output_fields.py`, #4)
+
+A ticket site's list of shows has internal names, image files and HTML. When the manifest's `api_call` has `output`
+(`packages/schema/README.md`, "Output fields"), the loader returns only the picked fields:
+
+```text
+the site   {"data": {"shows": [{"id": 5001, "title": "<p>Sample band</p>", "img": "a.jpg", "schedule": {"date": "2027-01-04"}}]}}
+output     {"from": "data.shows", "fields": {"show_id": "id", "name": "title", "date": "schedule.date"}}
+the agent  "data": [{"show_id": 5001, "name": "Sample band", "date": "2027-01-04"}]
+```
+
+**Mask first, then pick** (`pickFields` in `06-site-text.js`, called by `runApiCall`). The loader hides the value of a
+key such as `db_password` because of that key. A new name (`code`) would lose the reason, so the pick reads only the
+masked data. The whole answer is also cleaned and scrubbed again at the end, as every answer is.
+
+| Case | What the agent gets |
+|---|---|
+| Some items do not have a field | The field is left out of those items |
+| No item of the list has it, or the one object does not | The same, and its new name in `missing_fields`, beside `ok` |
+| The value, or an object on its path, is `null` | `null`: not missing |
+| The list is empty | `[]` |
+| `from` finds `null` | `data: null` |
+| `from` finds nothing, a text or a number | `data: null`, and all names in `missing_fields` |
+| An item that is not an object | `{}` |
+| An error answer, a web page, or an answer that was cut (over 100,000 characters) | As without `output` |
+
+**HTML becomes text** in each picked string that has a tag or a comment, also inside a picked list or object. A text
+such as `a < b` has no tag, so it does not change. Known limits: the address of a link is lost, only the common entities
+(`&amp;`, `&nbsp;`, ...) are decoded, an entity in a text with no tag stays, and a `<` that is no tag, in a text that
+also has tags, can take the words after it up to the next `>`.
+
+Each row of the table has a test. `test_the_answer_is_less_than_half` measures 100 invented shows.
 
 ## What is tested (`tests/test_loader.py`)
 
@@ -1752,6 +1785,7 @@ page markup to `_page_html` in `conftest.py` and test it here.
 | `tests/test_loader_page_scripts.py` | Other scripts on the page (#128): a confirm, fetch or JSON replaced after the loader started, a confirm or fetch replaced before it, bound and Proxy copies, `Object.prototype` keys, a changed input schema, tool names taken first, the loaded flag |
 | `tests/test_loader_size.py` | Fast test: the loader's gzipped size stays within its budget, the small first file within its own (#570), (#396) |
 | `tests/test_data_tools.py` | The tag's `data-tools`: the runtime reads the file it names (against its own `src`), the old path without it, nothing for a value that is not an address, and the small first file passes it on |
+| `tests/test_output_fields.py` | Output fields (#4): only the picked fields, new names, `missing_fields`, HTML as text, masks kept, error and cut answers as before |
 | `tests/test_loader_stub.py` | The small first file `loader/webmcp-forge.js` (#570): the full loader only in a browser with WebMCP, its hash, a nonce, Trusted Types, the preview flag, two tags |
 | `tests/test_fixed_page_parity.py` | Fast test (needs `node`): the Python copy of the loader's `fixedPage` (#467) gives the loader's own answers on tricky routes (query, fragment, `..`, non-ASCII, another origin) |
 | `tests/test_loader_auth.py` | The login pass: where it comes from, how it is shown, renewal, extra headers, scrubbing, where it may go, bad `auth` blocks |
