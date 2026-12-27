@@ -10,7 +10,7 @@ problems. Every tool returns a plain string. Labels and values in recordings are
 from __future__ import annotations
 
 import json
-from dataclasses import dataclass
+from dataclasses import dataclass, field
 from typing import Callable
 from urllib.parse import urlparse
 
@@ -37,6 +37,7 @@ class ToolContext:
     open_name: str | None = None            # the flow started and not ended yet
     last_rec: FlowRecording | None = None   # the most recently ended flow of this task
     last_flow: dict | None = None           # its dict in state["flows"]
+    ended: list[tuple[FlowRecording, dict]] = field(default_factory=list)   # every ended flow of this task, in order
     same_site: Callable[[str], bool] | None = None   # add_task: start URLs must be on the site
     no_new_tasks: bool = False   # --rescan (#375): only the agent's experiments run
 
@@ -80,6 +81,7 @@ def _end(ctx: ToolContext, why: str, outcome: str, rec: FlowRecording | None = N
     flows.append(flow)
     ctx.open_name = None
     ctx.last_rec, ctx.last_flow = rec, flow
+    ctx.ended.append((rec, flow))
     return rec.summary_text()
 
 

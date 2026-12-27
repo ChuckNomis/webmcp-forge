@@ -1699,7 +1699,8 @@ on two pages when the site has many of that kind (see "Stop before Send"). It as
   `contextlib.aclosing`). A step is one model answer, or the tool calls of one answer; nothing is
   cancelled mid-call. The next `pick` then stops the run. Example: `--max-tokens 100`, answers of 60 tokens each: the second
   answer brings the count to 120, the task ends, no third call is made. When the agent ends the task after a flow that
-  worked (also one that stopped before Send or the payment) and proposed no tool for it, it gets one reminder
+  worked (also one that stopped before Send or the payment, also when a later try of it failed or the agent then called
+  `give_up`) and proposed no tool for it, it gets one reminder with the steps of that flow
   (`DESIGN_REMINDER`, `REMINDER_STEPS` more steps, counted as `max_steps_per_task` is): without a design the drafter builds no
   tool from the flow. When an error or a spent budget ends the reminder, the task is still `done` and its `result` says
   `no tool design for ...`; a resume does not run it again. A

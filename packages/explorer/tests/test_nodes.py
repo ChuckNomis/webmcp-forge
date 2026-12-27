@@ -179,6 +179,20 @@ def test_an_agent_that_forgets_the_design_is_reminded_once(tmp_path):
     assert "The flow 'order' has no tool design" in deps.llm.calls[3][-1].content
 
 
+def test_a_good_flow_is_not_hidden_by_a_failed_second_try_or_a_give_up(tmp_path):
+    steps = [step("s1", "click", sel="button.go")]
+    again = [step("s2", "click", sel="button.go")]
+    rec = FakeRecorder(steps=steps + again, recs=[FlowRecording(name="order", steps=steps, requests=[]),
+                                                  FlowRecording(name="order", steps=again, requests=[])])
+    end = lambda outcome: call("end_flow", {"why": "w", "outcome": outcome})
+    deps = _deps(tmp_path, [call("start_flow", {"name": "order"}), end("stopped_at_payment"),
+                            call("start_flow", {"name": "order"}), end("failed"), call("give_up", {"reason": "payment"}),
+                            say("done"), _propose(), say("done")], recorder=rec)
+    state = _run_task(_state("order a ticket"), deps)
+    assert [bool(f["tool"]) for f in state["flows"]] == [True, False] and state["tasks"][0]["status"] == "gave_up"
+    assert "s1 click button.go" in deps.llm.calls[6][-1].content
+
+
 def test_a_reminder_that_a_budget_ends_leaves_its_reason_in_the_result(tmp_path):
     deps = _flow_deps(tmp_path, say("done"), say("no answer in time", tokens=1000), say("done"))
     deps.limits["max_tokens"] = 900

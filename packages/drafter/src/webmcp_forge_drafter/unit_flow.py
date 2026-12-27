@@ -55,7 +55,7 @@ from .validate import (CODE_NOTE, _literal_target, coverage_errors, covered_tool
 
 DEFAULT_PARALLEL = 8
 UNIT_RECURSION_LIMIT = 40  # about 15 tool rounds for one unit
-SHORT_RECURSION_LIMIT = 10  # understand and merge: no tools, one answer
+SHORT_RECURSION_LIMIT = 20  # understand and merge: no tools, one answer (a broken answer is asked for again, 2 steps each)
 _DETAIL_CAP = 6000  # characters per part of a unit's details
 _IDS_SHOWN = 10
 _FORM_SHAPES_SHOWN = 5  # a sister unit (#240) shows one form of each shape, at most this many

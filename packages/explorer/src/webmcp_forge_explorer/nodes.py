@@ -48,7 +48,7 @@ REMINDER_STEPS = 5       # after DESIGN_REMINDER: propose, and correct the desig
 DESIGN_OUTCOMES = ("completed", "stopped_at_payment", "stopped_before_send")
 DESIGN_REMINDER = ("The flow '{name}' has no tool design. Call propose_tool (or same_as) for it now, also when it stopped "
                    "before Send or the payment: the tool ends there. Do not use the browser again. Only when no visitor needs "
-                   "this as a tool, answer in one sentence why.")
+                   "this as a tool, answer in one sentence why.\nIts steps:\n{steps}")
 MAX_CHECK_TASKS = 10          # "find out what sent ..." tasks per run
 MAX_SNAPSHOT_CHARS = 20_000   # home page text given to the plan call
 MAX_RESULT_CHARS = 300       # a failed task's result text
@@ -453,12 +453,17 @@ def _refused_tries(work: dict, task_id: str) -> list[dict]:
 
 
 def _without_design(ctx: ToolContext) -> str | None:
-    """The name of the task's last flow when it worked and has steps, but the agent proposed no tool for it."""
-    flow = ctx.last_flow
-    if ctx.open_name or not flow or flow["start_page"] is None or flow.get("tool") or flow.get("same_as") \
-            or flow["outcome"] not in DESIGN_OUTCOMES:
+    """The name of the task's last flow that worked and has steps, when the agent proposed no tool for it or for a later
+    flow. That flow is then the one propose_tool works on: a second try of a good flow can fail and hide it."""
+    if ctx.open_name:
         return None
-    return flow["name"]
+    for rec, flow in reversed(ctx.ended):
+        if flow.get("tool") or flow.get("same_as"):
+            return None
+        if flow["start_page"] is not None and flow["outcome"] in DESIGN_OUTCOMES:
+            ctx.last_rec, ctx.last_flow = rec, flow
+            return flow["name"]
+    return None
 
 
 async def explore(state: ExplorerState, deps: Deps) -> dict:
@@ -531,8 +536,9 @@ async def explore(state: ExplorerState, deps: Deps) -> dict:
     try:
         await run(max_steps)
         # The model can end a task after a flow that worked and forget the design: the drafter then has no tool to build.
-        if not error and not deps.experiments and task.get("outcome") != "gave_up" and (name := _without_design(ctx)):
-            messages = [*messages, HumanMessage(DESIGN_REMINDER.format(name=name))]
+        # Also after give_up: the agent calls it at each payment page, and the steps before the page are a tool.
+        if not error and not deps.experiments and (name := _without_design(ctx)):
+            messages = [*messages, HumanMessage(DESIGN_REMINDER.format(name=name, steps=ctx.last_rec.summary_text()))]
             try:
                 await run(REMINDER_STEPS)
             except Exception as exc:

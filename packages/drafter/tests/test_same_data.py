@@ -354,6 +354,16 @@ def test_a_tool_for_the_whole_order_takes_the_tool_that_only_fills_its_details()
     assert _same_form(details, order) == {}
 
 
+def test_two_ways_to_press_one_radio_button_are_one_step():
+    """#3: the form's tool sets the group to \"0\", the flow's tool clicks that button; both waitlist tools stayed."""
+    site = {"forms": [{"id": "f3", "fields": [{"css_selector": "#guest", "type": "radio", "options": ["0", "1"]},
+                                              *({"css_selector": s} for s in ("#name", "#email", "form:has(#guest) select"))]}]}
+    flow = _waitlist("b", *FROM_FLOW[:-1], ("select", "form select.count", "{{ticket_count}}"), step_ids=["s1"])
+    for value, found in (("0", {"a": "b"}), ("1", {})):
+        form = _waitlist("a", ("select", "#guest", value), *FROM_FORM[1:])
+        assert same_form_tools([form[0], flow[0]], {"a": form[1], "b": flow[1]}, site) == found, value
+
+
 def test_three_equal_tools_go_into_one():
     tools = [_waitlist(n, *FROM_FORM, step_ids=["s1", "s2"][:i]) for i, n in enumerate("abc")]
     assert _same_form(*tools) == {"a": "c", "b": "c"}
