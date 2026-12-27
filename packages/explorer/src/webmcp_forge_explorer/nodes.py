@@ -44,6 +44,11 @@ from webmcp_forge_explorer.transcript import redact_messages, redact_text, typed
 
 DEFAULT_GOAL = "explore the site and find the main things a visitor can do"
 DEFAULT_MAX_STEPS = 40
+REMINDER_STEPS = 5       # after DESIGN_REMINDER: propose, and correct the design a few times
+DESIGN_OUTCOMES = ("completed", "stopped_at_payment", "stopped_before_send")
+DESIGN_REMINDER = ("The flow '{name}' has no tool design. Call propose_tool (or same_as) for it now, also when it stopped "
+                   "before Send or the payment: the tool ends there. Do not use the browser again. Only when no visitor needs "
+                   "this as a tool, answer in one sentence why.")
 MAX_CHECK_TASKS = 10          # "find out what sent ..." tasks per run
 MAX_SNAPSHOT_CHARS = 20_000   # home page text given to the plan call
 MAX_RESULT_CHARS = 300       # a failed task's result text
@@ -446,6 +451,15 @@ def _refused_tries(work: dict, task_id: str) -> list[dict]:
             and not f.get("same_as") and not f.get("tool") and not f.get("replaced_by")]
 
 
+def _without_design(ctx: ToolContext) -> str | None:
+    """The name of the task's last flow when it worked and has steps, but the agent proposed no tool for it."""
+    flow = ctx.last_flow
+    if ctx.open_name or not flow or flow["start_page"] is None or flow.get("tool") or flow.get("same_as") \
+            or flow["outcome"] not in DESIGN_OUTCOMES:
+        return None
+    return flow["name"]
+
+
 async def explore(state: ExplorerState, deps: Deps) -> dict:
     """A fresh agent (fresh chat) for the current task, with the browser tools and ours."""
     work = copy.deepcopy(dict(state))
@@ -498,9 +512,10 @@ async def explore(state: ExplorerState, deps: Deps) -> dict:
         used = {**before, "tokens": before.get("tokens", 0) + _tokens(messages)}
         return budget_left({"budget": used}, deps.limits, deps.clock())
 
-    try:
+    async def run(steps: int) -> None:
+        nonlocal messages, error
         stream = agent.astream({"messages": messages},
-                               config={"recursion_limit": max_steps * 2 + 5}, stream_mode="values")
+                               config={"recursion_limit": steps * 2 + 5}, stream_mode="values")
         async with contextlib.aclosing(stream):   # closed now, not later, when we stop early
             async for chunk in stream:
                 messages = chunk.get("messages", messages)
@@ -511,6 +526,17 @@ async def explore(state: ExplorerState, deps: Deps) -> dict:
                 if len(_refused_tries(work, task_id)) >= MAX_SAME_AS_TRIES:
                     error = f"stopped: same_as was refused {MAX_SAME_AS_TRIES} times"
                     break
+
+    try:
+        await run(max_steps)
+        # The model can end a task after a flow that worked and forget the design: the drafter then has no tool to build.
+        if not error and not deps.experiments and task.get("outcome") != "gave_up" and (name := _without_design(ctx)):
+            messages = [*messages, HumanMessage(DESIGN_REMINDER.format(name=name))]
+            try:
+                await run(REMINDER_STEPS)
+            except Exception:
+                pass
+            error = None   # the task itself was done; pick stops the run when a budget is spent
     except GraphRecursionError:
         error = f"step limit reached ({max_steps} steps)"
     except Exception as exc:   # the agent or a tool broke: this task fails, the run goes on

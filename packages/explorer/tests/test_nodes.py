@@ -160,6 +160,38 @@ def test_explore_opens_the_start_page_first(tmp_path):
     assert log[0] == ("navigate_page", {"type": "url", "url": SITE + "order-a-ticket"})
 
 
+def _flow_deps(tmp_path, *answers, outcome="completed"):
+    steps = [step("s1", "click", sel="button.go")]
+    rec = FakeRecorder(steps=steps, recs=[FlowRecording(name="order", steps=steps, requests=[])])
+    return _deps(tmp_path, [call("start_flow", {"name": "order"}), call("end_flow", {"why": "w", "outcome": outcome}),
+                            *answers], recorder=rec)
+
+
+def _propose(**over):
+    return call("propose_tool", {"name": "order", "type": "dom_simulation", "consequential": False, "description": "d",
+                                 "inputs": {}, "fixed": ["s1"], **over})
+
+
+def test_an_agent_that_forgets_the_design_is_reminded_once(tmp_path):
+    deps = _flow_deps(tmp_path, say("done"), _propose(), say("done"), outcome="stopped_at_payment")
+    state = _run_task(_state("order a ticket"), deps)
+    assert state["flows"][0]["tool"]["name"] == "order" and state["tasks"][0]["status"] == "done"
+    assert "The flow 'order' has no tool design" in deps.llm.calls[3][-1].content
+
+
+def test_a_flow_with_a_design_or_that_failed_gets_no_reminder(tmp_path):
+    for answers, outcome in (((_propose(), say("done")), "completed"), ((say("done"),), "failed")):
+        deps = _flow_deps(tmp_path, *answers, outcome=outcome)
+        assert _run_task(_state("order a ticket"), deps)["tasks"][0]["status"] == "done"
+        assert deps.llm.cursor == len(deps.llm.responses)
+
+
+def test_a_click_that_is_no_choice_is_told_to_be_fixed(tmp_path):
+    deps = _flow_deps(tmp_path, _propose(inputs={"show": "s1"}, fixed=[]), _propose(), say("done"))
+    assert _run_task(_state("order a ticket"), deps)["flows"][0]["tool"]["fixed"] == ["s1"]
+    assert "put s1 in fixed" in deps.llm.calls[3][-1].content
+
+
 def test_step_limit_marks_the_task_failed(tmp_path):
     deps = _deps(tmp_path, [call("note", {"text": f"n{i}"}) for i in range(20)],
                  limits={"max_steps_per_task": 1})   # recursion_limit 1 * 2 + 5 = 7

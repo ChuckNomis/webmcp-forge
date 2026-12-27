@@ -1689,7 +1689,10 @@ on two pages when the site has many of that kind (see "Stop before Send"). It as
   during this task" or "time budget spent during this task" (the stream is closed at once,
   `contextlib.aclosing`). A step is one model answer, or the tool calls of one answer; nothing is
   cancelled mid-call. The next `pick` then stops the run. Example: `--max-tokens 100`, answers of 60 tokens each: the second
-  answer brings the count to 120, the task ends, no third call is made. The task stays `running`; its `outcome` is `gave_up` if the agent called `give_up`, `failed` on the
+  answer brings the count to 120, the task ends, no third call is made. When the agent ends the task after a flow that
+  worked (also one that stopped before Send or the payment) and proposed no tool for it, it gets one reminder
+  (`DESIGN_REMINDER`, at most `REMINDER_STEPS` more steps): without a design the drafter builds no tool from the flow. A
+  `--rescan` run gets no reminder. The task stays `running`; its `outcome` is `gave_up` if the agent called `give_up`, `failed` on the
   step limit, a budget, or any error from the agent (the reason goes in `result`), else `done`. `check` copies the recording into the segment and only then makes the outcome the `status`, so a crash before that leaves a `running` task that a resume runs again. The tokens of
   every answer (`usage_metadata.total_tokens`) are added to `budget.tokens`. The chat is saved in
   `transcripts` as `{"task", "messages": [{"role", "content"}]}` (tool calls written into the
