@@ -393,7 +393,7 @@ def approval_errors(c: Draft, tool: dict[str, Any], ev: dict[str, Any], props: d
     """8. Approval and risk: what the tool touches decides consequential, approval and readOnlyHint."""
     from ..account_skips import refusal as account_refusal  # here, not at the top: it imports this module
     name = tool["name"]
-    action = tool["action"]
+    action = c.steps_index.with_options(tool["action"])
     site_map = c.site_map
     forms = c.forms
     actions = c.actions

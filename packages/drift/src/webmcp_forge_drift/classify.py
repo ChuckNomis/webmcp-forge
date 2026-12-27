@@ -145,7 +145,8 @@ def _dom_checks(action: dict[str, Any]) -> list[SelectorCheck]:
         if not isinstance(selector, str):          # navigate: no selector
             continue
         label = f"step {number} ({op})"
-        rule = SOME if op in ("wait_for", "extract") else ONE_OR_GROUP if op in ("fill", "select") else ONE
+        chooses = op == "click" and step.get("value") is not None   # #3: the selector finds the whole group
+        rule = SOME if op in ("wait_for", "extract") or chooses else ONE_OR_GROUP if op in ("fill", "select") else ONE
         skipped = "comes after a click, so the page may change before it" if clicked else None
         checks.append(SelectorCheck(label, selector, rule, skipped=skipped))
         if op == "click":

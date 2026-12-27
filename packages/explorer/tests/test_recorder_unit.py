@@ -2,7 +2,7 @@
 from __future__ import annotations
 
 from webmcp_forge_explorer.guard import Guard
-from webmcp_forge_explorer.recorder import Recorder
+from webmcp_forge_explorer.recorder import FlowRecording, Recorder
 
 
 class _Frame:
@@ -878,3 +878,65 @@ def test_choices_are_scrubbed_like_a_read(tmp_path):
     rec._typed.add("TypedSecret99")
     got = rec._read_text_now("title", "Title", "")["choices"][0]
     assert "TypedSecret99" not in got[0] and "a@b.example" not in got[1] and got[2] == "North"
+
+
+# -- #3: a click on one of several options keeps the options ------------------------------------
+def _choose(rec, labels, group="div.bundles > button", selector=None):
+    selectors = [f"{group}:nth-of-type({i + 1})" for i in range(len(labels))]
+    rec._on_step({"page": None}, {"kind": "click", "css_selector": selector or f"{group}:nth-of-type(1)",
+                                  "label": "5+1", "value": "",
+                                  "choices": {"selector": group, "labels": labels, "selectors": selectors}})
+    return rec._export_steps(rec._steps)[-1]
+
+
+def test_a_click_keeps_the_options_beside_it(tmp_path):
+    rec = _id_recorder(tmp_path)
+    assert _choose(rec, ["5+1", "9+2"])["choices"] == {
+        "selector": "div.bundles > button", "labels": ["5+1", "9+2"],
+        "selectors": ["div.bundles > button:nth-of-type(1)", "div.bundles > button:nth-of-type(2)"]}
+
+
+@pytest.mark.parametrize("labels, selector", [
+    (["5+1"], None), (["5+1", 7], None), (["x" * 81, "9+2"], None), ("5+1", None), (["5+1", "9+2"], "button#other"),
+    (["5+1", "alice@private.example"], None), (["5+1", "5 + 1"], None)])
+def test_options_a_page_script_made_up_are_dropped(tmp_path, labels, selector):
+    assert "choices" not in _choose(_id_recorder(tmp_path), labels, selector=selector)
+
+
+def test_options_with_a_text_typed_later_are_dropped_on_export(tmp_path):
+    rec = _id_recorder(tmp_path)
+    assert "choices" in _choose(rec, ["Quillfeather", "9+2"])
+    _fill(rec, "Quillfeather")
+    assert "choices" not in rec._export_steps(rec._steps)[0]
+    assert "Quillfeather" not in _log(rec, tmp_path)
+
+
+def test_a_short_number_typed_later_keeps_the_options_and_a_field_selector(tmp_path):
+    """"100" typed as a gift card amount is no personal text in "9+2 - 1,100", nor in the field's own placeholder."""
+    rec = _id_recorder(tmp_path)
+    _choose(rec, ["5+1 - 600", "9+2 - 1,100"])
+    _fill(rec, "100", selector='input[placeholder="Amount (100 - 5000)"]')
+    first, amount = rec._export_steps(rec._steps)
+    assert first["choices"]["labels"] == ["5+1 - 600", "9+2 - 1,100"]
+    assert amount["css_selector"] == 'input[placeholder="Amount (100 - 5000)"]'
+
+
+def test_a_short_numeric_password_never_stays_in_a_selector(tmp_path):
+    rec = _id_recorder(tmp_path)
+    rec._on_typed_secret(None, {"value": "734291"})
+    rec._typed.add("734291", secret=False)   # typed again in a plain field: still a secret
+    _fill(rec, "", selector='button[aria-label="Code 734291"]')
+    assert "734291" not in str(rec._export_steps(rec._steps))
+
+
+def test_options_with_a_phone_number_are_dropped(tmp_path):
+    rec = _id_recorder(tmp_path)
+    _choose(rec, ["Call 5551234", "9+2"])
+    assert "choices" not in rec._export_steps(rec._steps)[0]
+
+
+def test_the_agent_sees_the_options():
+    step = {"id": "s1", "kind": "click", "css_selector": "b:nth-of-type(1)", "label": "5+1", "value": "",
+            "request_ids": [], "choices": {"selector": "b", "labels": ["5+1", "9+2"]}}
+    text = FlowRecording(name="n", steps=[step], requests=[], stopped_by=None).summary_text()
+    assert text == 's1 click b:nth-of-type(1) "5+1" one of: 5+1 | 9+2'

@@ -92,7 +92,8 @@ install.
   right, like the other tab.
 - On the right, one card per tool: name, type (`api_call`, ...), badges, description, why to look, the check errors
   that name it, the agent's notes that name it, what it does (`POST /api/orders` with its body, the form
-  and its fields, the DOM steps, or the bridge method), its safety flags (`consequential`,
+  and its fields, the DOM steps, or the bridge method), the fields it returns when the tool has `output` (#4: a table
+  "New name / Site field", so a person sees what the agent gets), its safety flags (`consequential`,
   `requires_end_user_approval`, every annotation, the pages it is registered on), an inputs table (type,
   required, rules such as `one of ...` or `at most 40 characters`, description), the evidence (confidence,
   the reason for the type, and each page, request, form and button id turned into what the site-map says,

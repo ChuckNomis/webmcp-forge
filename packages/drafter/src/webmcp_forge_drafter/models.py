@@ -164,10 +164,21 @@ class ApiRequest(_Model):
     auth: bool | None = None
 
 
+class OutputFields(_Model):
+    """#4: the fields of the answer that a read tool returns: new name -> path from the item."""
+
+    model_config = _ALIASED
+
+    from_: str | None = Field(default=None, alias="from", max_length=128, pattern=_JSON_PATH)
+    fields: dict[Annotated[str, Field(pattern=r"^[a-z][a-z0-9_]*$", max_length=64)],
+                 Annotated[str, Field(max_length=128, pattern=_JSON_PATH)]] = Field(min_length=1, max_length=40)
+
+
 class ApiCallAction(_Model):
     type: Literal["api_call"]
     request: ApiRequest
     navigate_to: str | None = None
+    output: OutputFields | None = None
 
     @field_validator("navigate_to")
     @classmethod

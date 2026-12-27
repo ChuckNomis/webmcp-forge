@@ -265,13 +265,15 @@ items (`get_show_history` next to `list_past_shows`): both stay. The model decid
   host (the site's host for a plain path, so another company's server never counts), and its fixed query values
   (`mode=a` is not `mode=b`). A request its evidence cites for another reason does not count. An answer cut at
   2000 characters counts too: its texts are read back from their JSON escapes (an escaped Hebrew letter becomes that letter)
-  and its whole numbers are read too (object values and list items). A DOM read (only `extract` and `wait_for` steps) has the words of the texts the
+  and its whole numbers are read too (object values and list items). Of a tool with `output` (#4) only the picked
+  fields count: data that it drops can not replace another read. A DOM read (only `extract` and `wait_for` steps) has the words of the texts the
   explorer read in the steps its evidence cites (`step_ids`).
 - A read gets a hint for the api_call read that holds the most of its values (or words), the first one in the draft
-  on a tie, when that is at least 60% of them and at least 3, and only a read that can take its place: for an
+  on a tie, when that is at least 60% of them (50% for a DOM read: a page adds words of its own, such as "doors") and at least 3, and only a read that can take its place: for an
   api_call read, one with as many values or more and no more required inputs (so `get_show` never points to the
   smaller `get_show_seat_price`, and the list `list_events` never to `get_show`, which needs an id); for a DOM
-  read, one with at most one required input (the id of the page it reads).
+  read, one with no required input, or with one (the id of the page it reads) when each of its `available_on` routes has
+  an id. So a read of the list on `/` points to `list_events`, never to `get_show` (#3).
 - When the merge drops a DOM read into a tool that is not a `dom_simulation`, code adds only its `page_ids` to the
   kept tool, not its `flow_ids` and `step_ids`: the validator refuses an api_call that cites a flow that only reads.
   The `skipped` entry of the drop names the flow (`flow fl3 ... (u40, tool read_upcoming_show_details)`), so the
@@ -291,6 +293,12 @@ items (`get_show_history` next to `list_past_shows`): both stay. The model decid
   `get_show`, `read_upcoming_show_details` (10 of 14 words) in `list_events`, `read_past_show_details` (19 of 19) in
   `get_show_history`.
 - Only in `--flow units` (the default): `--flow single` has no merge step.
+- An answer that keeps a DOM read with a hint is sent back once (`merge_errors`, #3). Code never drops the tool itself: when
+  the second answer still keeps it, both reads stay and a review note says so. The message does not offer to keep the read
+  with a note: in a test on a real site the model then kept every such read.
+- A DOM read with numbers that the API answer does not have is not sent back. Example: the page also shows the check-in time
+  `15:00`. The hint then ends with `; not in it: 00, 15`, and the merge model decides. Only numbers of two or more digits count: other
+  words are most often labels ("doors", "phone"), so a read whose only extra data is text is still sent back once.
 - Limits: the hint counts shared values, it does not prove that one answer holds the other; the merge model
   decides. An answer is saved only up to 2000 characters, so data after the cut is never compared: ticketshop's
   `view_ticket_package_options` and `get_business_info` get no hint.
@@ -300,14 +308,16 @@ items (`get_show_history` next to `list_past_shows`): both stay. The model decid
 Now code compares them too (`same_form_tools`): the merge table says `[same form: fills the same fields as X]`, and a merge
 answer that keeps both is sent back once (`merge_errors`). Still both after that: a review note says so.
 
-- One pair: both are `dom_simulation` tools with two fields or more, cite the same forms, have the same approval,
+- One pair: both are `dom_simulation` tools with two fields or more, cite the same forms, the tool that stays asks for approval when the other one does, they have
   the same fixed values, and the same steps in the same order after the last field. So "fill" and "fill and send" stay two tools.
 - At most one field may have two spellings that code cannot compare (`form:has(#guest) select` and `form select.count`),
-  and only when both steps use an input with the same name. Two fields of the site map are always two fields.
+  and only when both steps use an input with the same name (`quantity` and `ticket_quantity` count as the same when the form has only one list). A `select` that
+  sets a radio group to the value of its own button (the same value in all the cited forms) is the same step as a click on that button. Two fields of the site map are always two fields.
 - The tool with more steps stays (it also chooses the bundle), then the one that cites more recorded steps. Its extra
   steps may not touch a field of the form: a click on `#subscribe` is another choice, so both tools stay.
 - The tool that stays takes each listed value of the other one, and requires no input that the other one leaves optional
-  or does not have (a flow's tool that first opens `/shows/{{show_id}}` does not replace one that fills the open page).
+  or does not have, except a choice it clicks on the same page (`bundle`: an order tool replaces a tool that only fills
+  the name and phone, #3; not when that input also opens another page) (a flow's tool that first opens `/shows/{{show_id}}` does not replace one that fills the open page).
   Lengths and patterns are not compared: two answers of the model give one field different limits.
 - Two tools that cite two different flows are never one pair. The tool from the form's unit often cites no flow: that is
   a pair. The tool that stays then has the other one's flow, so it never takes the tools of two different flows.
@@ -490,6 +500,12 @@ Example: for the job board's `fl1`, `get_flow` answers (shortened):
   the editor to end the tool at the submit and make the detail its own tool or a skip. The
   validator checks it too (see "The validator"). Good: the search tool works for any search. Bad:
   a long number that is a stable category id is flagged as well (a review note keeps it).
+- **Choices (`choices`, #3).** A page sells two ticket bundles, 5+1 and 9+2, and the explorer clicked 5+1. The
+  visitor chooses the bundle, so the tool must take it as an input. For each click on one of several options,
+  `get_flow` gives the option it chose, all the options, and `as_input`: the click step with the selector of the
+  whole group and the value `{{name}}`. A design input that points at such a click gives that step in
+  `suggested_steps`. Good: one tool for every option. Bad: only options with different texts, side by side in one
+  parent, are found. Tests: `tests/test_choice_clicks.py`.
 - **Input fields (`input_fields`).** Each design input is linked to the scanner's form field the
   step filled, so the input gets the field's `options`, `option_labels`, limits (`constraints`,
   only the set ones), `required`, `loaded_by_page`, and `file_upload: true` when the field is a file
@@ -748,7 +764,8 @@ itemid: "Ticket shop show ID, as a number. Use the eventId from list_events or t
   URLs of that route (`4100`, `4200`). A value is read from the URL where it fits the tool's path, compared decoded
   on both sides (`/%D7%90/{{id}}` fits `/א/12`). It looks for the same values in the saved answers (`response_sample`) of
   the draft's GET `api_call` tools, also in an answer cut at 2000 characters (each key with its text or whole
-  number, in answer order), and names the tool and the key that hold them.
+  number, in answer order), and names the tool and the key that hold them. Of a tool with `output` (#4) only the
+  picked fields count, under their new names ("Use the show_id from list_events"), because the agent sees no others.
 - An answer is never the source of a value its own URL holds: `get_show`'s answer holds its own id, and
   `/products/12.json` holds `12`.
 - The (tool, key) pairs that hold the most values win, one key per tool (the key met first in that tool's answers on
@@ -770,6 +787,49 @@ itemid: "Ticket shop show ID, as a number. Use the eventId from list_events or t
   and values after the 2000-character cut, are not compared.
 
 Tests: `tests/test_id_sources.py`.
+
+## Output fields: the tool returns only what is useful (#4)
+
+Example: a list of shows has `id`, `title`, `img` and `internal_code`. The model writes
+`"output": {"from": "data.shows", "fields": {"show_id": "id", "name": "title"}}` in the `api_call`, and the loader
+returns only `show_id` and `name` (`schema/README.md` and `loader-tests/README.md`, "Output fields").
+
+`output_fields.py` reads what the scan saved through that `output`:
+
+- `shape_at(shape, path)`: the saved shape (`inferred_schema.response`) at a path. A list needs an index.
+- `picked_shape(shape, output)`: the shape of the answer that the tool returns. `output_schemas.py` writes it.
+- `kept_sample(sample, action)`: the saved sample as the tool returns it. `id_sources.py` and `same_data.py` read it.
+  A sample that was cut at 2000 characters keeps its complete values: code closes the open brackets and drops the
+  last half value. So `venue.id` is never taken for the show's `id`. Known limit: HTML stays in this text.
+
+The prompt (`API_RULES`) tells the model to keep every id that another tool takes and every status or count field.
+The validator (`output_errors` in `validate/output.py`) refuses an `output` when:
+
+- the tool is not a read: a GET, or a POST that the owner lists in `read_posts`;
+- the scan saved no JSON answer of this call;
+- `from` is not a list or an object with known keys in the saved shape;
+- a field is not in the saved shape, or its path goes through a list without an index. The saved shape keeps 40 keys
+  for each object and 6 levels, so a field after that can not be picked: the message says so;
+- a new name or a key of a path looks like a secret (`api_key`, `password`). `SECRET_KEYS` is the loader's list, and a
+  test keeps the two the same. `next_token` (paging) and `sessions` are not secrets;
+- a new name has the word `html` (#6): the loader returns plain text;
+- one field is a whole list of objects that `from` can name, and the other fields are only page numbers and counts (#6). Example:
+  `{"shows": "items", "page": "page"}` keeps every field of each show, so the message says to use `"from": "items"`.
+  Good: a small answer with clear names. Bad: the tool no longer returns the total. A cursor for the next page, or
+  any other fact next to the list, makes the whole list good.
+
+A GET tool with no `output` is not refused. `fill_output_schemas` adds a `code: ` review note that the tool returns the
+whole answer (#6), when the saved answer has fields to pick. It writes these notes again after a repair.
+
+It reads the shape, not the sample, because a sample stops at 2000 characters. The rule about status fields (#613) reads
+the new names: `tickets_sold` must be in the description, and an `output` that drops every such field is refused. It
+looks at the site's own keys, in the sample and in the shape, so a title with the new name `available` does not count.
+At least one such field must stay, not all: which ones are useful is a rule of the prompt only.
+
+Limit: two inputs of one tool can have the same picked fields. The replay compares the whole answers then
+(`explorer/README.md`).
+
+Tests: `tests/test_draft_output_fields.py`, `tests/test_status_fields.py`, `tests/test_output_schemas.py` (the note).
 
 ## The shape of an answer: written by code (#678)
 
@@ -800,6 +860,8 @@ tool:      "output_schema": {"type": ["object", "null"], "properties": {"rating"
 - Limits: a value of another type than the scan saw (a text where it saw a number) does not fit. The recorded
   requests are matched by method, server, route and fixed query, not by body: tools that share one POST route (a
   GraphQL endpoint) all get the `anyOf` of every shape seen there. That fits each of their answers, but says less.
+- A tool with `output` (#4, "Output fields") gets the shape of its picked fields, under their new names. Each new name is
+  copied: it is the draft's own, so the rules for a site key (length, token-like) do not apply.
 - Code owns the field: every other `output_schema` is removed (a tool with no such answer, a tool that is not an
   `api_call`, or one the model wrote). The model's answer types (`models.py`) have no such field.
 - It runs in `cli.py` after `fill_id_sources`, and in `repair.py` after a repair (a repaired tool comes from the
@@ -834,6 +896,8 @@ code: search_jobs_by_category_and_region: region enum set from the form's option
   that are not options: if it has fewer values than the field has options, the model chose some,
   so only the bad values go (none left: every option); otherwise it gets every option. `type`
   becomes `string` when it was missing.
+- **The empty choice.** A first option `0` whose label is a heading (`*Tickets*`, `- choose -`) is no option: a quantity of
+  `0` prepares nothing (#3). `0` with a label that names a value (`0`, `No children`, `- None -`) stays.
 - **Description.** When the field has `option_labels`, the description maps each value to its
   label (`Values (what the page shows): all_locations = כל האיזורים; ...`): written when the
   description was empty or code removed bad values (the model most likely miscopied them there
@@ -852,6 +916,11 @@ code: search_jobs_by_category_and_region: region enum set from the form's option
   or add a review note naming it". The prompts never mention the mark. A model that starts its own
   note with `code: ` only makes that note not count. Model notes are not cleaned of the mark: the
   fix runs more than once on the same draft, and on the second pass a real code note looks the same.
+- **A click on one of several options** (`choices` in the site map, #3). An input with no enum gets the texts of the
+  options. Example: without the list an agent asked for the bundle `9 + 2 - ₪900`, and the page has `9 + 2 - ₪1,100`. No list is
+  added when a text holds a date or a time, because that list is old the next day (a price such as `12.10` looks like a date, so it gets no list too), or when the input is also used in another
+  step (a `navigate` URL). Of several recordings only the options that all of them have count (spaces and case are ignored). Good: the agent copies a real text.
+  Bad: when the owner changes a price in the text, the tool needs a new draft (the loader then refuses the old text).
 - **Left alone:** a step with no link or an ambiguous one, fields with different option lists,
   options the page loads after another field (`loaded_by_page`), an input also used somewhere else
   in the action (a navigate URL, part of a value), a list written as `const` or `oneOf`/`anyOf`,
@@ -1144,6 +1213,24 @@ note:          code: send_contact_inquiry: available_on /צור-קשר/ only, th
   does not count, the loader never fills one). It only takes routes away, never adds one, and a template route
   whose forms are all full stays. It keeps the change only when the "has no field" error goes and no new
   error comes (the one-tool check). Tests: `tests/test_read_only_proof.py`.
+
+A `dom_simulation` tool that lists only wrong pages gets the pages where its first step was recorded (#6). Example: a
+flow starts on `/`, opens a show and chooses a quantity on `/show/{id}`. The explorer gives the design the page where the
+flow started, so the model wrote a tool that starts with the quantity list and is offered on `/`:
+
+```text
+model writes:  prepare_ticket_purchase: available_on ["/"]
+code writes:   available_on: ["/show/{id}"]
+note:          code: prepare_ticket_purchase: available_on /show/{id}, the pages where its first step
+               form select.quantity was recorded (it had /, where nobody saw it)
+```
+
+- `recorded_routes` looks at the first step that is not an `extract`, when it is a click, fill or select. Only the
+  flows that the tool cites count, because another flow can use the same selector on another page.
+- A page is wrong only when the explorer worked there and neither the explorer nor the scanner saw the element
+  (`validate/dom.unseen_routes`, also used by the rule for a first click). One good route or a template route in the
+  list leaves the tool as it is. The change must add no error, as above.
+- Good: the tool is offered where it works. Bad: a tool with one good and one wrong page keeps both.
 
 ## An API tool that reads nothing from the page is offered everywhere (#325)
 
@@ -1700,6 +1787,8 @@ log in themselves:
   `go_to_login` (or `go_to_signup`) tool with one `navigate` step to the page's route, not consequential, no
   inputs, with that page as its evidence. The validator already accepts such a tool, and the loader opens the
   page: a `navigate` to another page works only as the tool's one step.
+- **A form with a way without an account** (a waitlist with "new" and "I have an account") is not a log-in form: the
+  prompt asks for its tool with only the fields of that way, and puts only the log-in fields in `skipped` (#3).
 - **Code moves such a tool to `skipped`** (`account_skips._login_refusal`, part of the #352 rule above, so
   `fix_answer_account_skips` moves it and the validator refuses it with the same text). A log-in or sign-up
   form (`login_forms`) is a site-map form with `kind_hint: "login"` (the scanner also gives a sign-up form this
@@ -2913,6 +3002,8 @@ name (or `scan-result:`). An empty list means every claim traces back to the sit
     counted as POST, and its `submit_request_ids`; a literal path is also compared templated, so
     `POST /reservation/1/apply` is caught for `/reservation/{id}/apply`), and no navigate to where a
     non-GET submit goes when that is not the form's own page (a GET form gives no such target);
+  - no `declarative_form` on a filled form, also when the form's method is GET: a script may send it
+    (a safe form, such as a search, is not held);
   - for a `dom_simulation`, no `click` after its last `fill` or `select` on one of the design's
     fields (a click, `wait_for` or `extract` on a field does not move that mark), and no `click`
     between its first and last such field that the explorer did not make there (`prepare_application:
@@ -2939,6 +3030,14 @@ name (or `scan-result:`). An empty list means every claim traces back to the sit
   but not the number (the cookie-banner note) does not count. A tool with no input before the click
   (a detail tool) may click it. This applies to any selector, not only recorded ones (on an
   explorer's map).
+- **A click that chooses (#3, `choice_click_errors`):** a tool with inputs that always clicks the same option of a
+  recorded group is refused (`always chooses '5+1', one of: 5+1 | 9+2`), unless a review note names the tool and
+  the option. A `click` with a `value` must use the recorded group as its selector and one whole `{{input}}` of type
+  string as its value, and an enum of that input holds only options that every recording on the tool's pages has. The
+  group selector without a value is refused. The approval and before-Send rules judge every option of the group, not only
+  the clicked one (`_SelectorIndex.with_options`): a group of Preview and Send is refused when Send is the Send of a form
+  left for the person. Not caught: what an option that nobody clicked really sends; the loader still asks the person
+  when its text has a risk word. An enum with only some of the options is accepted.
 - **One item page, then a read (#244):** a detail tool with no input before a `click` that the explorer
   saw open an item page (its `navigated_to`, templated, is a known route with a placeholder, such as
   `/products/{id}`) and that has an `extract` after it always reads that one item. Demostore's
@@ -4040,6 +4139,7 @@ the rules in this order. Errors come out in the same order as before the split.
 | `common.py` | Shared helpers: path and route normalising, route limits, placeholders, review notes and skips (`CODE_NOTE`), verbs |
 | `css.py` | Selector keys (`selector_key`) and the index of recorded step selectors |
 | `api.py` | An `api_call` (and a `bridge_call`): path, method, keys, host, encoding, body |
+| `output.py` | The `output` of an `api_call` (#4): only a read, only saved fields, never a secret |
 | `auth.py` | The `auth` block, its evidence, CSRF tokens |
 | `approval.py` | Approval and risk, chat places, proven reads, GET verbs |
 | `forms.py` | The form a selector means, openers, hidden submits, field inputs, limits |
@@ -4122,6 +4222,7 @@ of the same file (for example `_refused_errors` from `api_call_errors`).
 | `_ambiguous_form_errors` | - | `forms.py` | A `form:has(...)` selector that also matches another form |
 | `route_errors` | #262, C1 | `routes.py` | 10: a `navigate_to` or `available_on` route that the scan did not see |
 | `_recorded_step_errors` | #264 | `steps.py` | A recorded step used on another route or as another kind of step |
+| `choice_click_errors` | #3 | `steps.py` | A click that always chooses one option, or a wrong value on a click |
 | `_instance_specific_errors` | - | `steps.py` | A reusable tool that ends on one example result |
 | `_item_page_errors` | #244, #307 | `steps.py` | A tool with no input that always reads the same item page |
 | `_link_click_errors` | #332 | `steps.py` | Steps after a click that loads another page |
@@ -4266,6 +4367,7 @@ code: checklist (shop): no tool get_product (read one product's details); make i
 | `position_paths.py` | Position-path notes (#530): `position_path_notes` writes a `code: ` review note for each DOM step that finds its element only by its position, and for each fill or select step with a position in its selector (#617) (see "A review note for each position-path step") |
 | `repeated_reads.py` | Repeated reads (#617): `join_repeated_reads` drops an `extract` step that repeats an earlier read of the same selector (see "Repeated read steps are joined by code") |
 | `id_sources.py` | Id sources (#612): `fill_id_sources` adds "Use the eventId from list_events." to an id input's description, from the saved answers of the draft's read tools (see "Which tool gives an id: written by code") |
+| `output_fields.py` | Output fields (#4): reads a saved shape or sample as the tool returns it (see "Output fields") |
 | `output_schemas.py` | Output schemas (#678): `fill_output_schemas` writes each `api_call` tool's `output_schema` from the recorded 2xx answers of its call, made loose by `loose` (see "The shape of an answer: written by code") |
 | `prompts.py` | The system prompt and the first message (counts only, no site text); the rules as a core and sections (`CORE_RULES`, `API_RULES`, `FORM_RULES`, `DOM_RULES`, `SHOP_RULES`, `AUTH_RULES`) and `unit_sections`, which picks the sections of one unit call (#618, see "The rules in sections"); the unit flow's `UNDERSTAND_PROMPT`, `UNIT_PROMPT`, `MERGE_PROMPT`; the editor sections added by `system_prompt` / `unit_prompt` for an explorer's map; `RESCAN_SECTION` (#56) |
 | `site_index.py` | Read-only queries over the site-map, `site_tool_names` (names the site registers itself), with grouping and quiet-link hiding; the explorer's flows and steps (`list_flows`, `get_flow`, `suggested_steps`) |
@@ -4274,7 +4376,7 @@ code: checklist (shop): no tool get_product (read one product's details); make i
 | `validate/` | The anti-hallucination checks above, one file for each subject (see "Where each rule is"), and the proof that a DOM tool's steps hold on every page of a family route (`validate/families.py`, `_dom_family_errors`, #262; `family_routes.py` uses the same helpers) |
 | `select_options.py` | Sets a select input's `enum` from the form field it fills, before the check; its review notes start with `code: ` and count for no rule (see "Select options are filled by code") |
 | `route_text.py` | Shows paths decoded to the model (`readable`) and spells the paths it wrote the site map's way, before the check (`fix_routes`; see "Readable paths, spelled back by code") |
-| `form_routes.py` | Fills `available_on` of a `declarative_form` tool that has none with the routes of the pages where its form was seen (#442): only an id `form_selector`, only literal routes, not for a form on more than half the pages or on more than 10 routes, and only when it adds no validator error; and takes out of `available_on` each listed route whose form lacks a field the tool fills, when the validator says so (`full_form_routes`); a `code: ` note per change |
+| `form_routes.py` | Moves a DOM tool to the pages where its first step was recorded when it lists only wrong ones (#6). Fills `available_on` of a `declarative_form` tool that has none with the routes of the pages where its form was seen (#442): only an id `form_selector`, only literal routes, not for a form on more than half the pages or on more than 10 routes, and only when it adds no validator error; and takes out of `available_on` each listed route whose form lacks a field the tool fills, when the validator says so (`full_form_routes`); a `code: ` note per change |
 | `read_post_paths.py` | A POST tool whose templated path fits exactly one path of `read_posts` gets that path, loses the inputs only the path used and needs no approval, only when that adds no validator error; a `code: ` note per change |
 | `api_routes.py` | Removes `available_on` from an `api_call` tool whose request reads nothing from the page (no `csrf`, no `auth`), so it is offered on every page (#325), only when it adds no validator error; a `code: ` note per change |
 | `choice_reads.py` | A no-input read that clicks each radio of one choice group (a region filter) gets that choice as its input: one `select` step and the reads, the enum the options the explorer clicked on that page (else only the tool's clicks), kept only when the one-tool check finds no error (`fix_choice_reads`; see "A read that clicks each choice gets the choice as input") |

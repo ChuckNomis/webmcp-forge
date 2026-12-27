@@ -101,3 +101,68 @@ def test_fix_draft_runs_it(pair):
     fixed = fix_draft(DraftResult.model_validate({k: v for k, v in doc.items() if k in DraftResult.model_fields}), sm)
     tool = next(t for t in fixed.manifest.tools if t.name == "submit_contact_form")
     assert tool.available_on == ["/"]
+
+
+# ---- #6: a DOM tool offered only on the page where its flow started ----
+
+def _dom_draft(site_map, routes, steps=None, evidence_page="p2"):
+    """A flow that started on / (p1), opened /reservation/{id} (p2) and chose a quantity there."""
+    def step(sid, page, kind, sel):
+        return {"id": sid, "kind": kind, "css_selector": sel, "label": "", "value": "2" if kind == "select" else "",
+                "page_id": page, "navigated_to": None, "request_ids": []}
+    site_map["steps"] = [step("s1", "p1", "click", "#accept-cookies"), step("s2", "p2", "select", "form select.quantity"),
+                         step("s3", "p2", "click", "#continue"), step("s4", "p3", "select", "form select.quantity")]
+    site_map["flows"] = [{"id": "fl1", "name": "order", "why": "", "task": "t1", "start_page": "p1", "request_ids": [],
+                          "steps": ["s1", "s2", "s3"], "outcome": "completed", "stopped_by": None},
+                         {"id": "fl2", "name": "admin", "why": "", "task": "t2", "start_page": "p3", "request_ids": [],
+                          "steps": ["s4"], "outcome": "completed", "stopped_by": None}]
+    return {"manifest": {"tools": [{
+        "name": "prepare_order", "description": "Choose a quantity and continue, before any payment.",
+        "input_schema": {"type": "object", "properties": {"quantity": {"type": "string"}}, "required": ["quantity"]},
+        "annotations": {"readOnlyHint": False}, "consequential": True, "requires_end_user_approval": True,
+        "approval": {"summary": "Choose {{quantity}}.", "terms": ["quantity"]}, "available_on": routes,
+        "action": {"type": "dom_simulation", "steps": steps or [
+            {"op": "select", "selector": "form select.quantity", "value": "{{quantity}}"},
+            {"op": "click", "selector": "#continue"}]}}]},
+        "evidence": {"prepare_order": {"page_ids": [evidence_page], "form_ids": [], "action_ids": [], "request_ids": [],
+                                       "flow_ids": ["fl1"], "tier_reason": "x", "confidence": 0.9}}, "review_notes": []}
+
+
+def test_a_dom_tool_gets_the_page_where_its_first_step_was_recorded(site_map):
+    doc = _dom_draft(site_map, ["/"])
+    [note] = fix_form_routes(doc, site_map)
+    assert doc["manifest"]["tools"][0]["available_on"] == ["/reservation/{id}"]
+    assert note.startswith("code: prepare_order: available_on /reservation/{id}, the pages where its first step "
+                           "form select.quantity was recorded (it had /, where nobody saw it)")
+
+
+@pytest.mark.parametrize("routes, steps", [
+    (["/reservation/{id}"], None), (["/", "/reservation/{id}"], None),       # a good route is there
+    (["/admin"], None),                                                      # another flow recorded it there
+    (["/"], [{"op": "click", "selector": "#accept-cookies"}]),               # recorded there
+    (["/"], [{"op": "navigate", "url": "/reservation/1"}, {"op": "click", "selector": "#continue"}]),
+    (["/"], [{"op": "select", "selector": "#never-recorded", "value": "{{quantity}}"}])])
+def test_a_dom_tool_that_code_can_not_judge_keeps_its_pages(site_map, routes, steps):
+    doc = _dom_draft(site_map, routes, steps)
+    assert fix_form_routes(doc, site_map) == [] and doc["manifest"]["tools"][0]["available_on"] == routes
+
+
+def test_a_dom_tool_whose_field_the_scanner_saw_on_the_listed_page_keeps_it(site_map):
+    doc = _dom_draft(site_map, ["/"])
+    form = next(f for f in site_map["forms"] if f["page_id"] == "p1")
+    form["fields"][0]["css_selector"] = "form select.quantity"
+    assert fix_form_routes(doc, site_map) == []
+
+
+def test_a_positional_first_step_moves_too(site_map):
+    path = "div:nth-of-type(2) > select"
+    doc = _dom_draft(site_map, ["/"], [{"op": "select", "selector": path, "value": "{{quantity}}"}])
+    site_map["steps"][1]["css_selector"] = path
+    assert len(fix_form_routes(doc, site_map)) == 1
+    assert doc["manifest"]["tools"][0]["available_on"] == ["/reservation/{id}"]
+
+
+def test_a_dom_tool_that_cites_no_flow_keeps_its_pages(site_map):
+    doc = _dom_draft(site_map, ["/"])
+    doc["evidence"]["prepare_order"]["flow_ids"] = []
+    assert fix_form_routes(doc, site_map) == []

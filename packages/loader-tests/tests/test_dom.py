@@ -1695,3 +1695,37 @@ def test_a_snapshot_is_taken_again_before_each_step_that_acts(loader_page):
     page = open_dom(loader_page, dom_tool(steps), body=body)
 
     assert run(page, steps)["data"] == [{"selector": "li.branch", "texts": ["Haifa"]}]
+
+
+# ---- #3: a click with a value chooses one of a group ----
+
+BUNDLES = """<main><div class="b">5 + 1</div><div class="b">15 + 1 VIP</div><div class="b">9 + 2</div></main>
+<script>window.__clicks = []; for (const b of document.querySelectorAll(".b")) b.addEventListener("click", () => window.__clicks.push(b.textContent));</script>"""
+
+
+def _bundle(loader_page, inputs):
+    tool = dom_tool([step("click", ".b", "{{bundle}}")])
+    tool["input_schema"] = {"type": "object", "properties": {"bundle": {"type": "string"}}}
+    page = open_dom(loader_page, tool, body=BUNDLES)
+    return run(page, [], inputs), clicks(page)
+
+
+@pytest.mark.parametrize("asked, pressed", [("9+2", "9 + 2"), ("5+1", "5 + 1"), ("vip", "15 + 1 VIP")])
+def test_a_click_with_a_value_presses_the_option_with_that_text(loader_page, asked, pressed):
+    answer, pushed = _bundle(loader_page, {"bundle": asked})
+    assert answer["ok"] is True and pushed == [pressed]
+
+
+def test_an_option_the_page_does_not_have_presses_nothing(loader_page):
+    answer, pushed = _bundle(loader_page, {"bundle": "20+5"})
+    assert answer["ok"] is False and "20+5" in answer["error"] and pushed == []
+
+
+def test_a_choice_that_fits_two_options_presses_nothing(loader_page):
+    answer, pushed = _bundle(loader_page, {"bundle": "+"})
+    assert answer["ok"] is False and pushed == []
+
+
+def test_a_choice_left_out_is_skipped(loader_page):
+    answer, pushed = _bundle(loader_page, {})
+    assert answer["ok"] is True and pushed == []

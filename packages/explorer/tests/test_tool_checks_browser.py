@@ -23,8 +23,9 @@ class Site(BaseHTTPRequestHandler):
         self.seen.append("GET " + self.path)
         u = urlsplit(self.path)
         city = (parse_qs(u.query).get("city") or [""])[0]
-        answers = {"/api/events": (200, {"city": city}), "/api/same": (200, {"all": 1}),
-                   "/api/gone": (404, {"error": "no"}), "/api/menu": (200, {"menu": 1}), "/api/one": (200, {"city": city})}
+        answers = {"/api/events": (200, {"city": city, "kind": "show"}), "/api/same": (200, {"all": 1}),
+                   "/api/gone": (404, {"error": "no"}), "/api/menu": (200, {"menu": 1}), "/api/one": (200, {"city": city}),
+                   "/api/large": (200, {"text": "x" * 100_001})}
         if u.path == "/api/orders":   # #688: a read behind a login: the site sends the visitor to its sign-in page
             self.send_response(302)
             self.send_header("Location", "/signin?next=/api/orders")
@@ -77,7 +78,14 @@ def test_the_check_of_each_tool(explorer_browser):
                  api("gone", "/api/gone"), api("menu", "/api/menu", city=False), api("one", "/api/one"),
                  api("save", "/api/save", method="POST"), tool("stable", "#one"), tool("pay", "#one", True),
                  api("hop", "/api/hop", city=False), api("hop2", "/api/hop2", city=False),
-                 api("lost", "/api/lost", city=False), api("orders", "/api/orders", city=False)]
+                 api("lost", "/api/lost", city=False), api("orders", "/api/orders", city=False),
+                 # #4: output fields
+                 api("renamed", "/api/menu", city=False), api("equal", "/api/events"), api("equal_all", "/api/same"),
+                 api("large", "/api/large", city=False)]
+        picks = {"renamed": {"dish": "gone"}, "equal": {"kind": "kind"}, "equal_all": {"all": "all"}, "large": {"text": "text"}}
+        for t in tools:
+            if t["name"] in picks:
+                t["action"]["output"] = {"fields": picks[t["name"]]}
         tools[6]["consequential"], tools[6]["requires_end_user_approval"] = True, True
         draft = draft_of(url, tools)
         assert validate_doc("scan-result", draft) == []
@@ -108,6 +116,11 @@ def test_the_check_of_each_tool(explorer_browser):
     assert checks["lost"] == {"status": "failed", "reason": "the call with {} answered with a web page, not data"}
     assert checks["orders"] == {"status": "failed",
                                 "reason": "the call with {} answered with a web page, not data, after a redirect to /…"}
+    # #4: a picked field that the site does not send; equal picks of two different answers; equal answers
+    assert checks["renamed"] == {"status": "failed", "reason": "the call with {} got an answer that has no field dish (gone)"}
+    assert checks["equal"]["status"] == "passed" and "two different 200 answers" in checks["equal"]["reason"]
+    assert checks["equal_all"]["status"] == "failed" and "got the same answer" in checks["equal_all"]["reason"]
+    assert checks["large"] == {"status": "failed", "reason": "the call with {} got an answer that is too large to pick fields from"}
     assert "GET /api/%64elete" not in Site.seen and "GET /api/%cancel" not in Site.seen
     assert "GET /api/events?city=eilat" in Site.seen
     assert not [s for s in Site.seen if s.startswith("POST")]   # nothing that writes reached the site

@@ -41,7 +41,8 @@
       type: "object",
       properties: {
         ok: { type: "boolean" }, error: { type: "string" }, status: { type: "integer" },
-        source: { const: "site" }, untrusted: { const: true }, truncated: { type: "boolean" }, data: {},
+        source: { const: "site" }, untrusted: { const: true }, truncated: { type: "boolean" },
+        missing_fields: { type: "array", items: { type: "string" } }, data: {},
       },
     };
     if (isObject(tool.output_schema)) {

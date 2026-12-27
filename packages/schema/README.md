@@ -425,6 +425,8 @@ Every field is optional at the top level, so old site maps stay valid.
   `navigated_to` is null. Any step may also have `unstable` (optional, only `true`, #487): on a new
   load of its page the step's selector no longer found its element, while one element of its tag had
   its label (an id new on each load, such as `button#ui-id-17` then `#ui-id-23`); no tool may use it.
+  A `click` step on one of several options may have `choices` (optional, #3): `selector` (the group),
+  `labels` (the text of each option, 2 to 50, all different) and `selectors` (each option's own selector, same order).
   `navigated_to` is null.
 - `flows[]`: `id` (`^fl\d+$`), `name`, `why`, `task`, `start_page`, `steps` (ids), `request_ids`,
   `outcome` (`completed`, `stopped_at_payment`, `stopped_before_send`, `failed`, `unfinished`;
@@ -624,10 +626,38 @@ The action tiers:
 
 | `action.type` | What it does |
 |---|---|
-| `api_call` | `fetch()` a same-origin endpoint. May set `navigate_to` (a same-origin path) to move the tab afterwards |
+| `api_call` | `fetch()` a same-origin endpoint. May set `navigate_to` (a same-origin path) to move the tab afterwards, and `output` to pick the fields it returns |
 | `declarative_form` | Fill and submit a native HTML form |
 | `dom_simulation` | Ordered steps: `navigate`, `fill`, `select`, `click`, `open`, `wait_for`, `extract` |
 | `bridge_call` | Call a method on `window.__toolBridge` (payments and other sensitive steps) |
+
+### Output fields: what an `api_call` returns
+
+A site's list of shows has internal names, image files and HTML. `output` (optional, #4) says which fields the tool
+returns, and the new name of each one:
+
+```json
+"action": {
+  "type": "api_call",
+  "request": { "method": "GET", "path": "/api/shows" },
+  "output": {
+    "from": "data.shows",
+    "fields": { "show_id": "id", "name": "title", "date": "schedule.date" }
+  }
+}
+```
+
+The site answers `{"data": {"shows": [{"id": 5001, "title": "<p>Sample band</p>", "img": "a.jpg", "schedule":
+{"date": "2027-01-04"}}]}}`, and the tool returns `[{"show_id": 5001, "name": "Sample band", "date": "2027-01-04"}]`.
+
+- `from` (optional) is the path to the list, or to the one object. Without it, the answer itself.
+- `fields` has 1 to 40 entries. The key is the new name (small letters, digits and `_`, 64 characters maximum). The
+  value is a dotted path from the item (`json_path`, the same as in `auth`).
+- The rules of the validator (only a read tool, only fields that the scan saw) are in `drafter/README.md`. What the
+  loader does with a field that is not in the answer is in `loader-tests/README.md`, "Output fields".
+- A manifest without `output` works as before. An older loader ignores it and returns the whole answer.
+
+### The request of an `api_call`
 
 An `api_call` has `request` with `method`, `path`, and optional `query`, `body`, `encoding`,
 `csrf` and `auth` (no other keys). Older manifests without `encoding`, `csrf` and `auth` stay valid.
@@ -663,6 +693,7 @@ Each `dom_simulation` step must carry the fields its `op` needs, or the schema r
 |---|---|
 | `click`, `open`, `wait_for`, `extract` | `selector` |
 | `open` also | the selector must be a `<summary>`; the loader opens its drawer only if it is closed |
+| `click` with a `value` | the selector finds a group of options, and the loader clicks the one with that text (#3) |
 | `fill`, `select` | `selector` and `value` |
 | `navigate` | `url` |
 

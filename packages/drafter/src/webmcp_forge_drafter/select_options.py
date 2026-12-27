@@ -13,6 +13,11 @@ So before the draft is validated, code copies a select input's `enum` from the f
 - declarative_form: only an enum the model already wrote is cleaned the same way. No enum is
   added, since a form's list of names can be a catalog that should stay a plain string.
 
+A first option `0` whose label is a heading ("*Tickets*", "- choose -") is the empty choice, so it is no option (#3).
+
+A click that takes one of several recorded options (`choices`, #3) with an input that has no enum gets their texts too, but
+not when a text holds a date or a time (that list is old tomorrow).
+
 Left alone: a link that is missing or ambiguous, options the page loads after another field
 (`loaded_by_page`), an input also used elsewhere in the action, a list given as `const` or
 `oneOf`/`anyOf`, and an input whose other keywords refuse a value code would write (`type: integer`,
@@ -23,14 +28,25 @@ names the tool, but nobody decided anything in it.
 
 from __future__ import annotations
 
+import json
 import re
 from typing import Any, TypeVar
 
 from pydantic import BaseModel
+from webmcp_forge_schema.templating import path_template
 
 from .site_index import link_field
+from .validate.common import _norm_route
+from .validate.steps import _squash
 from .validate import CODE_NOTE, _OPS_FOR_KIND, _WHOLE_PLACEHOLDER, _allowed_choices, _SelectorIndex, _walk_recorded
 
+# A label that asks for a choice ("*כמות כרטיסים*", "- choose -"), not one that names a value ("- None -", "$0 (free)").
+_HEADING = re.compile(r"\s*\*\D+$|\W*(?:select|choose|בחרו?|בחר/י)\b\D*$", re.IGNORECASE)
+_MONTH = (r"(?:(?:jan(?:uary)?|feb(?:ruary)?|mar(?:ch)?|apr(?:il)?|may|june?|july?|aug(?:ust)?|sept?(?:ember)?|oct(?:ober)?|"
+          r"nov(?:ember)?|dec(?:ember)?)|"
+          r"ב?(?:ינואר|פברואר|מרץ|אפריל|מאי|יוני|יולי|אוגוסט|ספטמבר|אוקטובר|נובמבר|דצמבר))")
+# options that change every day: 27/12, 27.12, 27-12, 27.12.2030, 21:00, Jan 4, 4th of January, 4 בינואר (4.50 is a price)
+_DATE_OR_TIME = re.compile(rf"\d/\d|\b(?:\d{{1,2}}\.|\d\d-)(?:0[1-9]|1[0-2])\b|\d{{1,4}}[.-]\d{{1,2}}[.-]\d{{1,4}}|\d:\d\d|\b{_MONTH}\.? *\d|\d(?:st|nd|rd|th)?(?: of)? *{_MONTH}\b", re.IGNORECASE)
 _ANY_PLACEHOLDER = re.compile(r"\{\{\s*(\w+)\s*\}\}")
 
 Answer = TypeVar("Answer", bound=BaseModel)
@@ -52,6 +68,8 @@ def _fixed_options(fields: list[dict[str, Any]]) -> tuple[list[str], list[str] |
     options = list(fields[0]["options"])
     labels = next((list(f["option_labels"]) for f in fields
                    if len(f.get("option_labels") or []) == len(options)), None)
+    if labels and len(options) > 1 and options[0] == "0" and _HEADING.match(labels[0]):  # the empty choice of a quantity
+        return options[1:], labels[1:]
     return options, labels
 
 
@@ -156,12 +174,30 @@ def _fix_input(name: str, prop: str, schema: dict[str, Any], options: list[str],
             f"removed: {shown}")
 
 
+def _choice_options(tool: dict[str, Any], prop: str, steps_index: _SelectorIndex, page_routes: dict[str, str],
+                    exact: set[str]) -> list[str]:
+    """The texts of the options `prop` chooses with a click, that every recording on the tool's pages has; [] when it is no
+    such input, is also used elsewhere (a navigate URL), or a text holds a date or a time."""
+    found: list[list[str]] = []
+    uses = sum(m.group(1) == prop for m in _ANY_PLACEHOLDER.finditer(json.dumps(tool["action"]["steps"])))
+    for st, _, recorded, here in _walk_recorded(tool, steps_index, page_routes, exact):
+        match = _WHOLE_PLACEHOLDER.match(str(st.get("value") or "")) if st["op"] == "click" else None
+        if match and match.group(1) == prop:
+            uses -= 1
+            found += [s["choices"]["labels"] for s in here or recorded
+                      if (s.get("choices") or {}).get("selector") == st["selector"]]
+    known = [{_squash(t) for t in labels} for labels in found]
+    labels = [t for t in found[0] if all(_squash(t) in other for other in known)] if found else []
+    return [] if uses or any(_DATE_OR_TIME.search(t) for t in labels) else labels
+
+
 def fill_select_options(tools: list[dict[str, Any]], site_map: dict[str, Any]) -> list[str]:
     """Edit the tools' select inputs in place (see the module text); return the review notes to add."""
     steps_index = _SelectorIndex()
     for st in site_map.get("steps") or []:
-        steps_index.add(st["css_selector"], st)
+        steps_index.add_step(st)
     page_routes = {p["id"]: p["route_template"] for p in site_map["pages"]}
+    exact = {_norm_route(r) for p in site_map["pages"] for r in (p["route_template"], path_template(p["url"]))}  # as the validator
     notes: list[str] = []
     for tool in tools:
         action = tool.get("action") or {}
@@ -170,6 +206,10 @@ def fill_select_options(tools: list[dict[str, Any]], site_map: dict[str, Any]) -
             continue
         for prop, schema in props.items():
             if not isinstance(schema, dict):
+                continue
+            if action["type"] == "dom_simulation" and "enum" not in schema and (
+                    texts := _choice_options(tool, prop, steps_index, page_routes, exact)):
+                _fix_input(tool["name"], prop, schema, texts, None, add=True)
                 continue
             if action["type"] == "dom_simulation":
                 fields = _dom_fields(tool, prop, steps_index, page_routes, site_map["forms"])

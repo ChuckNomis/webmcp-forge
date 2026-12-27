@@ -293,6 +293,14 @@ def _call_read(view: PageView, tool: dict[str, Any], inp: CheckInput, result: To
         sent = f", after a redirect to {reply['redirected_to']}" if reply.get("redirected_to") else ""
         return _finish(result, BROKEN, "call", f"{where} answered with a web page, not data{sent} (a login page, "
                                                "or a path the site no longer knows?)")
+    output = tool["action"].get("output")
+    if output:   # #4: the loader names a picked field that the answer does not have (`ok` is false when all are gone)
+        if reply.get("ok") is True and reply.get("truncated"):
+            return _finish(result, BROKEN, "call", f"{where} answered, but the answer is too large to pick fields from")
+        if reply.get("missing_fields"):
+            source = f"{output['from']}: " if "from" in output else ""
+            gone = ", ".join(f"{field} ({source}{output['fields'].get(field)})" for field in reply["missing_fields"])
+            return _finish(result, BROKEN, "call", f"{where} answered, but it has no field {gone}: did the site rename it?")
     if reply.get("ok") is True:
         return _finish(result, OK, "call", f"called with {'the saved sample' if name in inp.samples else 'no input'}; {where} answered {reply.get('status', 'ok')}")
     detail = f"HTTP {reply['status']}" if "status" in reply else error or "failed"

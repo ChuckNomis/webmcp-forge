@@ -187,6 +187,8 @@
     const seen = { raw: whole ?? data, json: /^\s*"/.test(text), forms: secrets.length ? formsOf(secrets) : [], mask };
     if (res.status >= 400) shortenError(result, res, seen);
     else asPageText(result, res, seen);                                 // a whole web page, not data (#581)
+    // #4: only the picked fields, of a whole answer that is data
+    if (isObject(tool.action.output) && res.ok && !result.truncated && !result.web_page) pickFields(result, tool, seen);
 
     // Move the tab only after a successful call, and after the result has been handed back to the agent
     const { navigate_to: navigateTo } = tool.action;

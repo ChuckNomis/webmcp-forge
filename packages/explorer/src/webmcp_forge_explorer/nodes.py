@@ -44,6 +44,11 @@ from webmcp_forge_explorer.transcript import redact_messages, redact_text, typed
 
 DEFAULT_GOAL = "explore the site and find the main things a visitor can do"
 DEFAULT_MAX_STEPS = 40
+REMINDER_STEPS = 5       # after DESIGN_REMINDER: propose, and correct the design a few times
+DESIGN_OUTCOMES = ("completed", "stopped_at_payment", "stopped_before_send")
+DESIGN_REMINDER = ("The flow '{name}' has no tool design. Call propose_tool (or same_as) for it now, also when it stopped "
+                   "before Send or the payment: the tool ends there. Do not use the browser again. Only when no visitor needs "
+                   "this as a tool, answer in one sentence why.\nIts steps:\n{steps}")
 MAX_CHECK_TASKS = 10          # "find out what sent ..." tasks per run
 MAX_SNAPSHOT_CHARS = 20_000   # home page text given to the plan call
 MAX_RESULT_CHARS = 300       # a failed task's result text
@@ -311,7 +316,8 @@ async def plan(state: ExplorerState, deps: Deps) -> dict:
     if deps.rules or deps.never_send:
         parts += ["", "Rules from the person running this scan (plan no task that breaks them; a purchase task "
                   "that only prepares and stops before an order, a log-in or a payment does not break a rule "
-                  "against buying, unless the rule forbids starting an order):",
+                  "against buying, unless the rule forbids starting an order; a task that only fills a form and stops "
+                  "before Send does not break a rule against sending it):",
                   *[f"- {r}" for r in deps.rules],
                   *([f"- never send anything to: {', '.join(deps.never_send)}"] if deps.never_send else [])]
     messages = [SystemMessage(PLAN_PROMPT), HumanMessage("\n".join(parts))]
@@ -446,6 +452,20 @@ def _refused_tries(work: dict, task_id: str) -> list[dict]:
             and not f.get("same_as") and not f.get("tool") and not f.get("replaced_by")]
 
 
+def _without_design(ctx: ToolContext) -> str | None:
+    """The name of the task's last flow that worked and has steps, when the agent proposed no tool for it or for a later
+    flow. That flow is then the one propose_tool works on: a second try of a good flow can fail and hide it."""
+    if ctx.open_name:
+        return None
+    for rec, flow in reversed(ctx.ended):
+        if flow.get("tool") or flow.get("same_as"):
+            return None
+        if flow["start_page"] is not None and flow["outcome"] in DESIGN_OUTCOMES:
+            ctx.last_rec, ctx.last_flow = rec, flow
+            return flow["name"]
+    return None
+
+
 async def explore(state: ExplorerState, deps: Deps) -> dict:
     """A fresh agent (fresh chat) for the current task, with the browser tools and ours."""
     work = copy.deepcopy(dict(state))
@@ -498,9 +518,10 @@ async def explore(state: ExplorerState, deps: Deps) -> dict:
         used = {**before, "tokens": before.get("tokens", 0) + _tokens(messages)}
         return budget_left({"budget": used}, deps.limits, deps.clock())
 
-    try:
+    async def run(steps: int) -> None:
+        nonlocal messages, error
         stream = agent.astream({"messages": messages},
-                               config={"recursion_limit": max_steps * 2 + 5}, stream_mode="values")
+                               config={"recursion_limit": steps * 2 + 5}, stream_mode="values")
         async with contextlib.aclosing(stream):   # closed now, not later, when we stop early
             async for chunk in stream:
                 messages = chunk.get("messages", messages)
@@ -511,6 +532,21 @@ async def explore(state: ExplorerState, deps: Deps) -> dict:
                 if len(_refused_tries(work, task_id)) >= MAX_SAME_AS_TRIES:
                     error = f"stopped: same_as was refused {MAX_SAME_AS_TRIES} times"
                     break
+
+    try:
+        await run(max_steps)
+        # The model can end a task after a flow that worked and forget the design: the drafter then has no tool to build.
+        # Also after give_up: the agent calls it at each payment page, and the steps before the page are a tool.
+        if not error and not deps.experiments and (name := _without_design(ctx)):
+            messages = [*messages, HumanMessage(DESIGN_REMINDER.format(name=name, steps=ctx.last_rec.summary_text()))]
+            try:
+                await run(REMINDER_STEPS)
+            except Exception as exc:
+                error = f"{type(exc).__name__}: {exc}"
+            if error and _without_design(ctx):   # the task itself was done; pick stops the run when a budget is spent
+                task["result"] = redact_text(f"no tool design for '{name}': {error}",
+                                             typed_values(messages, work.get("identity") or {}))[:MAX_RESULT_CHARS]
+            error = None
     except GraphRecursionError:
         error = f"step limit reached ({max_steps} steps)"
     except Exception as exc:   # the agent or a tool broke: this task fails, the run goes on

@@ -26,7 +26,7 @@ def make_deps(tmp_path):
     model = ScriptedChatModel(responses=[
         say(plan_answer, tokens=5),
         call("start_flow", {"name": "order"}), call("end_flow", {"why": "orders", "outcome": "completed"}),
-        say("t1 done", tokens=5),
+        say("t1 done", tokens=5), say("no visitor needs this flow as a tool"),   # the answer to DESIGN_REMINDER
         call("give_up", {"reason": "no"}), say("bye", tokens=5),
     ])
     return Deps(llm=model, browser_tools=fake_browser_tools(), recorder=recorder, guard=None,

@@ -94,14 +94,21 @@
   const mayGetPass = (origin, auth, manifest) =>
     origin === location.origin || ((auth.send_to ?? []).includes(origin) && isAllowed(new URL(origin), manifest));
 
-  // Dotted keys into JSON text: "data.token", "items.0.key". Own properties only. Returns text or undefined.
-  function jsonAt(text, path) {
-    let value;
-    try { value = ownParse(text); } catch { return undefined; }
+  // Dotted keys into a JSON value: "data.token", "items.0.key". Own properties only. undefined: not there; null: the
+  // path ends at a null or goes through one.
+  function valueAt(value, path) {
     for (const key of path.split(".")) {
-      if (value === null || typeof value !== "object" || !Object.hasOwn(value, key)) return undefined;
+      if (value === null) return null;
+      if (typeof value !== "object" || !Object.hasOwn(value, key)) return undefined;
       value = value[key];
     }
+    return value;
+  }
+
+  // The text or number at a path of JSON text, as text, or undefined
+  function jsonAt(text, path) {
+    let value;
+    try { value = valueAt(ownParse(text), path); } catch { return undefined; }
     return typeof value === "string" || typeof value === "number" ? String(value) : undefined;
   }
 

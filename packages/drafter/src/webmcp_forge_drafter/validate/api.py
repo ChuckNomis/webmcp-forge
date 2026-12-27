@@ -11,14 +11,16 @@ from webmcp_forge_schema.bodies import is_form_body
 from webmcp_forge_schema.sites import is_clean_origin, same_site, split_target
 from webmcp_forge_schema.units import body_action, request_families, site_host, url_origin
 from ..limits import MessageLimit
+from ..output_fields import branches, item_shapes, shape_at
 from ..schema_gen import base_tool, body_keys, request_body_schema, structural_errors, template_keys
 
 from .approval import _chat_error, _chat_host
 from .auth import _csrf_block_errors
-from .common import (CODE_NOTE, INHERITED_NAMES, _ANY_BRACES, _ID_ENDING, _ID_ONLY, _INPUT_ENDING, _PLACEHOLDER,
-                     _ROUTE_TOKEN, _has_slug_segment, _names, _norm, _norm_path, _off_site)
+from .common import (CODE_NOTE, INHERITED_NAMES, _ANY_BRACES, _ID_ENDING, _ID_ONLY, _INPUT_ENDING, _PAGING_WORDS,
+                     _PLACEHOLDER, _ROUTE_TOKEN, _SECRET_WORDS, _has_slug_segment, _key_words, _names, _norm, _norm_path, _off_site)
 from .context import Draft
 from .forms import _WHOLE_PLACEHOLDER, _limit_errors
+from .output import output_errors
 
 
 _JAVASCRIPT = re.compile(r"\bjavascript\b", re.IGNORECASE)
@@ -491,14 +493,35 @@ _STATUS_WORDS = frozenset({"sold", "soldout", "stock", "instock", "available", "
                            "remaining", "capacity"})
 
 
+def _is_status(key: str) -> bool:
+    return any(w in _STATUS_WORDS for w in _key_words(key))
+
+
+def _shape_keys(shape: Any):
+    for s in branches(shape):
+        for key, inner in (s.get("properties") or {}).items():
+            yield key
+            yield from _shape_keys(inner)
+        yield from _shape_keys(s.get("items"))
+
+
 def _status_field_errors(name: str, tool: dict[str, Any], req: dict[str, Any],
-                         candidates: list[dict[str, Any]]) -> list[str]:
+                         candidates: list[dict[str, Any]], shapes: list[dict[str, Any]]) -> list[str]:
     """A GET whose recorded answer has status or count keys names at least one of them in its description,
-    so the calling agent knows how to read them ("sold out when seatsSold >= seatsSoldLimit")."""
+    so the calling agent knows how to read them ("sold out when seatsSold >= seatsSoldLimit"). With `output` (#4)
+    it returns at least one of them (also of those after the cut of the sample: `shapes`), and names the new name."""
     if req["method"] != "GET":
         return []
-    keys = list(dict.fromkeys(k for r in candidates for k in _sample_keys(r.get("response_sample") or "")
-                              if any(w in _STATUS_WORDS for w in _key_words(k))))
+    keys = list(dict.fromkeys(k for r in candidates for k in _sample_keys(r.get("response_sample") or "") if _is_status(k)))
+    if output := tool["action"].get("output"):
+        dropped = list(dict.fromkeys(keys + [k for s in shapes for k in _shape_keys(s) if _is_status(k)]))
+        # by the site's own key, never by the new name: "available" may be the new name of a title
+        keys = [new for new, path in output["fields"].items() if _is_status(path.rsplit(".", 1)[-1])]
+        picked = [at for s in shapes for item, _ in item_shapes(s, output) for path in output["fields"].values()
+                  if (at := shape_at(item, path))]
+        keys = list(dict.fromkeys(keys + [k for at in picked for k in _shape_keys(at) if _is_status(k)]))
+        if dropped and not keys:
+            return [f"{name}: its answer has status or count fields ({', '.join(dropped[:6])}); add one to output.fields"]
     # A whole name only, so "unavailable" does not name the key "available".
     if not keys or any(re.search(rf"(?<![\w]){re.escape(k)}(?![\w])", tool["description"], re.I) for k in keys):
         return []
@@ -506,18 +529,8 @@ def _status_field_errors(name: str, tool: dict[str, Any], req: dict[str, Any],
             "description and say how to read them, for example \"a show is sold out when seatsSold >= seatsSoldLimit\""]
 
 
-# #610: key words that name a login token or a secret; "session" only on a text value, so a list
-# of show times (`"sessions": [...]`, `"session": {"time": ...}`) is not one.
-_SECRET_WORDS = {"token", "secret", "jwt", "password", "passwd", "apikey", "sid"}
-_PAGING_WORDS = {"page", "next", "prev", "previous", "cursor", "continuation", "pagination"}
 # The loader's JWT shape (webmcp-forge-loader.js, #124): base64url JSON and a dot, so a cut one counts too.
 _JWT = re.compile(r"(?<![\w-])eyJ[\w-]{5,}\.[\w-]{5,}")
-
-
-def _key_words(key: str) -> list[str]:
-    spaced = re.sub(r"(?<=[a-z0-9])(?=[A-Z])|(?<=[A-Z])(?=[A-Z][a-z])", " ", key)  # JWTToken -> JWT Token
-    words = re.split(r"[^a-z0-9]+", spaced.lower())
-    return words + ["apikey"] * any(a == "api" and b == "key" for a, b in zip(words, words[1:]))
 
 
 def _secret_leaf(key: str, value: Any, public_keys: frozenset[str] = frozenset()) -> str | None:
@@ -684,6 +697,18 @@ def recorded_requests(req: dict[str, Any], site_map: dict[str, Any], families: d
                    for k, v in fixed.items())]
 
 
+def answer_shapes(req: dict[str, Any], site_map: dict[str, Any], families: dict[str, str]) -> list[dict[str, Any]]:
+    """The recorded shape (`inferred_schema.response`) of each 2xx answer of this very call."""
+    by_id = {r["id"]: r for r in site_map.get("requests") or []}
+    shapes = []
+    for r in recorded_requests(req, site_map, families, exact_call=True):
+        full = by_id.get(r.get("sample_of"), r)   # a shortened copy keeps its shape in the record it names
+        response = (full.get("inferred_schema") or {}).get("response")
+        if isinstance(r.get("status"), int) and 200 <= r["status"] < 300 and response:
+            shapes.append(response)
+    return shapes
+
+
 def api_call_errors(c: Draft, tool: dict[str, Any], ev: dict[str, Any], props: dict[str, Any],
                     shape_ok: bool) -> list[str]:
     """3. An api_call: its path, method, keys, host, body and query trace to recorded requests."""
@@ -749,7 +774,10 @@ def api_call_errors(c: Draft, tool: dict[str, Any], ev: dict[str, Any], props: d
         errors += _encoding_errors(name, req, candidates)
         errors += _untrusted_hint_errors(name, tool, candidates)
         errors += _secret_answer_errors(name, req, candidates, _public_answer_keys(req, site_map))
-        errors += _status_field_errors(name, tool, req, candidates)
+        shapes = answer_shapes(req, site_map, families)
+        errors += _status_field_errors(name, tool, req, candidates, shapes)
+        errors += output_errors(name, action, shapes,
+                                req["method"] == "GET" or read_post_call(req, *site_read_posts(site_map)))
     errors += _target_host_errors(name, req, expected_origin)
     errors += _pinned_constant_errors(name, req, review_notes)
     errors += _csrf_block_errors(name, req, csrf_observed)

@@ -415,6 +415,7 @@ def suggested_steps(flow: dict[str, Any], steps: dict[str, dict[str, Any]],
     the last input step; every click when the design has no inputs) that looks like it opens one
     example result (see instance_specific). It stays in suggested_steps (never dropped silently);
     the editor ends the tool at the submit and makes the detail its own tool, or a skip.
+    `choices` (#3): each click on one of several options, with their texts and the step that takes one as an input.
     `input_fields` (when `forms` is given): each design input's form field (see link_field), with its
     options, option labels and limits.
     """
@@ -442,6 +443,8 @@ def suggested_steps(flow: dict[str, Any], steps: dict[str, dict[str, Any]],
             entry = {"op": kind, "selector": selector, "value": value}
         elif kind == "check" and sid in inputs:  # a select step sets the box from true or false
             entry = {"op": "select", "selector": selector, "value": "{{" + inputs[sid] + "}}"}
+        elif kind == "click" and sid in inputs and step.get("choices"):
+            entry = {"op": "click", "selector": step["choices"]["selector"], "value": "{{" + inputs[sid] + "}}"}
         elif kind == "click":
             entry = {"op": "click", "selector": selector}
         elif kind == "extract":
@@ -478,6 +481,11 @@ def suggested_steps(flow: dict[str, Any], steps: dict[str, dict[str, Any]],
                 left_out.append(f"{sid} ({steps[sid]['kind']}): after the last field: the tool stops before Send")
             out, came_from = out[:last + 1], came_from[:last + 1]
     doc: dict[str, Any] = {"suggested_steps": out, "suggested_steps_from": came_from}
+    choices = [{"step": sid, "chose": steps[sid]["label"], "options": steps[sid]["choices"]["labels"],
+                "as_input": {"op": "click", "selector": steps[sid]["choices"]["selector"], "value": "{{name}}"}}
+               for sid in came_from if steps[sid].get("choices")]
+    if choices:
+        doc["choices"] = choices
     if left_out:
         doc["left_out"] = left_out
     # The clicks after the submit that follows the last input (every click when there is no input).
@@ -639,7 +647,9 @@ class SiteIndex:
         """Every selector the explorer recorded in `steps`. A dom_simulation step may use one exactly
         as recorded, even a positional `:nth-of-type` path: the step script built it with
         `document.querySelectorAll` and it matched exactly one element on the live page."""
-        return {s["css_selector"] for s in self.site_map.get("steps") or [] if s.get("css_selector")}
+        steps = self.site_map.get("steps") or []
+        return ({s["css_selector"] for s in steps if s.get("css_selector")}
+                | {s["choices"]["selector"] for s in steps if s.get("choices")})   # #3: with a value (choice_click_errors)
 
     @property
     def has_flows(self) -> bool:

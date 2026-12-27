@@ -2,7 +2,7 @@
 (() => {
   "use strict";
   const LOG = "[webmcp-forge]";
-  const LOADER_VERSION = "1.1.0";
+  const LOADER_VERSION = "1.2.0";
 
   const ownFetch = window.fetch.bind(window);
   const OwnRequest = window.Request;
@@ -640,14 +640,22 @@
   }
 
   const NOT_READ = new Set(["head", "script", "style", "noscript", "template", "svg", "nav", "header", "footer"]);
+  const PAGE_PARTS = new Set(["nav", "header", "footer"]);
+  const TAG_HERE = /<!--|<(?:\/?[a-z]|!doctype|\?xml)(?:[^<>"']|"[^"]*"|'[^']*')*>/iy;
   const ENTITIES = { amp: "&", lt: "<", gt: ">", quot: '"', "#39": "'", apos: "'", nbsp: " " };
-  function pageText(html) {
+  function pageText(html, fragment = false) {
     const lower = html.toLowerCase();
     const parts = [];
     let i = 0;
     while (i < html.length) {
       const open = html.indexOf("<", i);
       if (open === -1) { parts.push(html.slice(i)); break; }
+      TAG_HERE.lastIndex = open;
+      if (fragment && !TAG_HERE.test(html)) {
+        parts.push(html.slice(i, open + 1));
+        i = open + 1;
+        continue;
+      }
       parts.push(html.slice(i, open), " ");
       if (html.startsWith("<!--", open)) {
         const end = html.startsWith("<!-->", open) ? open + 2 : html.startsWith("<!--->", open) ? open + 3 : html.indexOf("-->", open + 4);
@@ -655,11 +663,11 @@
         i = end + 3;
         continue;
       }
-      const close = html.indexOf(">", open);
+      const close = fragment ? TAG_HERE.lastIndex - 1 : html.indexOf(">", open);
       if (close === -1) break;
       const name = /^<([a-z0-9]+)/i.exec(html.slice(open, Math.min(close, open + 20)))?.[1]?.toLowerCase();
       i = close + 1;
-      if (name && NOT_READ.has(name)) {
+      if (name && NOT_READ.has(name) && !(fragment && PAGE_PARTS.has(name))) {
         const end = lower.indexOf(`</${name}`, i);
         if (end === -1) break;
         const after = html.indexOf(">", end);
@@ -672,7 +680,7 @@
 
   const MAX_ERROR_CHARS = 2000;
   const NOTHING_SEEN = { raw: undefined, json: false, forms: [], mask: CSRF_MASK };
-  const cleanPageText = (raw, seen) => shapeText(scrubText(visible(pageText(raw)), seen.forms, seen.mask), readableCookies());
+  const cleanPageText = (raw, seen, fragment) => shapeText(scrubText(visible(pageText(raw, fragment)), seen.forms, seen.mask), readableCookies());
   function shortenError(result, res, seen = { ...NOTHING_SEEN, raw: result.data }) {
     const html = !seen.json && (/html/i.test(res.headers.get("content-type") ?? "")
       || (typeof result.data === "string" && /^\s*</.test(result.data)));
@@ -713,6 +721,44 @@
     result.note = WEB_PAGE_NOTE;
     result.data = text.slice(0, MAX_ERROR_CHARS);
     if (text.length > MAX_ERROR_CHARS) result.truncated = true;
+  }
+
+  const HTML_TAG = /<!--|<\/?[a-z][^<>]*>/i;                // no "<" inside a tag, so many "<" cost one pass
+  function withoutHtml(value, seen, depth = 0) {
+    if (typeof value === "string") {
+      const shown = visible(value);                         // first: a hidden character can split a tag
+      return HTML_TAG.test(shown) ? cleanPageText(shown, seen, true) : value;
+    }
+    if (value === null || typeof value !== "object" || depth >= MAX_SHAPE_DEPTH) return value;
+    if (Array.isArray(value)) return value.map((v) => withoutHtml(v, seen, depth + 1));
+    return Object.fromEntries(Object.entries(value).map(([k, v]) => [k, withoutHtml(v, seen, depth + 1)]));
+  }
+  const FIELDS_GONE = "the answer of the site does not have the fields of this tool: the site may have changed";
+  function pickFields(result, tool, seen) {
+    const { output } = tool.action;
+    const fields = Object.entries(output.fields);
+    const data = scrubShapes(withoutHidden(result.data), readableCookies());
+    const from = output.from === undefined ? data : valueAt(data, visible(output.from));
+    const list = Array.isArray(from);
+    if (from === null || (list && from.length === 0)) {
+      result.data = from;
+      return;
+    }
+    const missing = new Set(fields.map(([name]) => name));
+    const pick = (item) => Object.fromEntries(fields.flatMap(([name, path]) => {
+      const value = isObject(item) ? valueAt(item, visible(path)) : undefined;
+      if (value === undefined) return [];
+      missing.delete(name);
+      return [[name, withoutHtml(value, seen)]];
+    }));
+    if (list) result.data = from.map(pick);
+    else result.data = isObject(from) ? pick(from) : null;
+    if (missing.size) result.missing_fields = [...missing];
+    if (missing.size === fields.length && tool.action.request.method === "GET" && onlyReads(tool)) {
+      delete result.data;
+      result.ok = false;
+      result.error = FIELDS_GONE;
+    }
   }
 
   function redirectedTo(address, manifest) {
@@ -859,13 +905,18 @@
   const mayGetPass = (origin, auth, manifest) =>
     origin === location.origin || ((auth.send_to ?? []).includes(origin) && isAllowed(new URL(origin), manifest));
 
-  function jsonAt(text, path) {
-    let value;
-    try { value = ownParse(text); } catch { return undefined; }
+  function valueAt(value, path) {
     for (const key of path.split(".")) {
-      if (value === null || typeof value !== "object" || !Object.hasOwn(value, key)) return undefined;
+      if (value === null) return null;
+      if (typeof value !== "object" || !Object.hasOwn(value, key)) return undefined;
       value = value[key];
     }
+    return value;
+  }
+
+  function jsonAt(text, path) {
+    let value;
+    try { value = valueAt(ownParse(text), path); } catch { return undefined; }
     return typeof value === "string" || typeof value === "number" ? String(value) : undefined;
   }
 
@@ -1178,6 +1229,7 @@
     const seen = { raw: whole ?? data, json: /^\s*"/.test(text), forms: secrets.length ? formsOf(secrets) : [], mask };
     if (res.status >= 400) shortenError(result, res, seen);
     else asPageText(result, res, seen);                                 // a whole web page, not data (#581)
+    if (isObject(tool.action.output) && res.ok && !result.truncated && !result.web_page) pickFields(result, tool, seen);
 
     const { navigate_to: navigateTo } = tool.action;
     if (navigateTo && res.ok) {
@@ -1664,12 +1716,27 @@
 
   class StepStop extends Error {}
 
-  function planClick(label, selector, manifest, settling = false) {
+  const choosing = (s) => s?.op === "click" && s.value !== undefined;
+  const takesValue = (s) => s?.op === "fill" || s?.op === "select" || choosing(s);
+  function optionsWith(found, value, fail, failLater) {
+    const words = (text) => visible(String(text ?? "")).replace(/\s+/g, "").toLowerCase();
+    const want = typeof value === "string" || typeof value === "number" ? words(value) : "";
+    if (!want) return fail("needs the text of one option");
+    const texts = found.map((el) => [words(el.textContent), words(attr(el, "aria-label"))]);
+    for (const fits of [(text) => text === want, (text) => text.includes(want)]) {
+      const hits = found.filter((el, i) => texts[i].some(fits));
+      if (hits.length) return hits;
+    }
+    return failLater(`has no option ${ownStringify(String(value))}`);
+  }
+
+  function planClick(label, selector, manifest, settling = false, value = undefined) {
     const fail = (why) => { throw new FormToolError(`${label} ${why}`); };
     const failLater = (why) => { throw new FormToolError(`${label} ${why}`, true); };
     let found;
     try { found = queryAll(document, selector); } catch { return fail("has a selector that is not valid"); }
     if (found.length === 0) failLater("is not on the page");
+    if (value !== undefined) found = optionsWith(found, value, fail, failLater);
     for (const one of found) {
       const labelled = one.closest("label")?.control;
       for (const target of labelled && labelled !== one ? [one, labelled] : [one]) {
@@ -1799,7 +1866,7 @@
   function planStep(label, s, value, manifest, settling = false, pick = keepSelector) {
     const selector = pick(document, s.selector);
     if (s.op === "fill" || s.op === "select") return planField(document, label, selector, value, "on the page", s.op === "fill" ? "text" : "choice", settling);
-    if (s.op === "click") return planClick(label, selector, manifest, settling);
+    if (s.op === "click") return planClick(label, selector, manifest, settling, value);
     if (s.op === "open") return planOpen(label, selector, manifest, settling);
     return undefined;
   }
@@ -1849,9 +1916,9 @@
       const s = steps[i];
       const bad = stepProblem(s, i, labelOf(i), given, onlyNavigates(tool.action));
       if (bad) return { ok: false, error: bad, step: i + 1 };
-      prepared.push({ s, label: labelOf(i), index: i, value: s.op === "fill" || s.op === "select" ? fill(s.value, given) : undefined });
+      prepared.push({ s, label: labelOf(i), index: i, value: takesValue(s) ? fill(s.value, given) : undefined });
     }
-    const skip = (p) => (p.s.op === "fill" || p.s.op === "select") && (p.value === undefined || p.value === null);
+    const skip = (p) => takesValue(p.s) && (p.value === undefined || p.value === null);
     const planOf = (p, settling = false) => planStep(p.label, p.s, p.value, manifest, settling, pick);
     const acts = (p) => p.s.op === "fill" || p.s.op === "select" || p.s.op === "click" || p.s.op === "open";
     const fills = (q) => q?.s.op === "fill" || q?.s.op === "select";
@@ -2030,8 +2097,8 @@
       const s = steps[i];
       const label = labelOf(s, i);
       if (s.op === "navigate") continue;
-      const value = s.op === "fill" || s.op === "select" ? fill(s.value, given) : undefined;
-      if ((s.op === "fill" || s.op === "select") && (value === undefined || value === null)) continue;
+      const value = takesValue(s) ? fill(s.value, given) : undefined;
+      if (takesValue(s) && (value === undefined || value === null)) continue;
       try {
         if (s.op === "wait_for" || s.op === "extract") {
           const selector = pick(document, s.selector);
@@ -2578,7 +2645,8 @@
       type: "object",
       properties: {
         ok: { type: "boolean" }, error: { type: "string" }, status: { type: "integer" },
-        source: { const: "site" }, untrusted: { const: true }, truncated: { type: "boolean" }, data: {},
+        source: { const: "site" }, untrusted: { const: true }, truncated: { type: "boolean" },
+        missing_fields: { type: "array", items: { type: "string" } }, data: {},
       },
     };
     if (isObject(tool.output_schema)) {

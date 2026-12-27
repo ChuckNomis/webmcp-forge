@@ -167,6 +167,12 @@ def _action(tool: dict[str, Any]) -> str:
                          f"sent as the {e(csrf.get('send_as', '?'))} {_code(csrf.get('key', '?'))}.</p>")
         if req.get("auth") is True:
             parts.append("<p>Sends the visitor's login pass (see the manifest's <code>auth</code> block).</p>")
+        output = _dict(action.get("output"))
+        if output:   # #4: what the agent gets, and where each field comes from
+            rows = "".join(f"<tr><td>{_code(k)}</td><td>{_code(v)}</td></tr>" for k, v in _dict(output.get("fields")).items())
+            source = _code(output["from"]) if "from" in output else "the answer"
+            parts.append(f'<p>Returns only these fields of {source}:</p><table class="pairs"><thead><tr><th>New name</th>'
+                         f'<th>Site field</th></tr></thead><tbody>{rows}</tbody></table>')
         if action.get("navigate_to"):
             parts.append(f"<p>Then opens {_code(action['navigate_to'])}.</p>")
         return "".join(parts)

@@ -3382,3 +3382,19 @@ def test_a_slug_route_write_with_an_ending_in_the_tool_path_still_gets_the_floor
     msg["action"]["request"]["path"] = "/api/message/{{mid}}.html"
     assert any(e.startswith("send_contact_message: uses the steps of flow fl2")
                for e in validate_scan_result(flow_result, flow_map))
+
+
+@pytest.mark.parametrize("options, labels, kept", [
+    (["0", "1", "2"], ["*Tickets*", "1", "2"], ["1", "2"]),
+    (["0", "1", "2"], ["- Choose -", "1", "2"], ["1", "2"]),
+    (["0", "1", "2"], ["בחר כמות", "1", "2"], ["1", "2"]),
+    *((["0", "1", "2"], [real, "1", "2"], ["0", "1", "2"])
+      for real in ("No children", " No children", "- None -", "$0 (free)", "Pick up at store", "Selected none")),
+    (["0", "1", "2"], ["0", "1", "2"], ["0", "1", "2"]),
+])
+def test_an_empty_first_quantity_is_no_option(options, labels, kept):
+    from webmcp_forge_drafter.select_options import _fix_input, _fixed_options
+    found = _fixed_options([{"type": "select", "options": options, "option_labels": labels}])
+    for schema in ({}, {"enum": list(options)}):
+        _fix_input("prepare_order", "quantity", schema, *found, add=True)
+        assert schema["enum"] == kept

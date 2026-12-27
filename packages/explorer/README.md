@@ -731,6 +731,17 @@ How it works:
   breaks on the next load is never made. Bad: one more page load per page; a page that shows other
   content on each load can make a good step `unstable`. Test:
   `test_flow_end_marks_a_selector_that_changes_on_a_new_load_unstable` (`tests/pages/changing-id.html`).
+- **A click on one of several options (#3).** A page sells two ticket bundles, 5+1 and 9+2. When the agent clicks
+  one, the step keeps the group: `"choices": {"selector": "div.d-flex > span", "labels": ["5+1", "9+2"], "selectors": [...]}`
+  (`selectors`: one for each option, so the drafter can check them all). The agent
+  sees `one of: 5+1 | 9+2` and may make that click an input. The options are the shown elements with the same tag in
+  the same parent, 2 to 50, each with a different text of at most 80 characters, and only when the step's selector ends in a position
+  (`:nth-of-type(2)`). The group's selector finds these elements and no other one. The options are dropped when one
+  holds typed text, a login secret, an email, a phone or a card number, or when the selector is rebuilt at the flow's
+  end; the log never has them. A typed number under 7 digits does not count, except a password or a card value: "100" typed as an amount is not personal
+  text in the option "9+2 - 1,100", nor in the selector of the field itself (`scrub(short_numbers=False)`). The replay chooses the first recorded option when the input has no enum (`sample_args`). Good: a tool can take the choice as an input. Bad: options in separate parents
+  (`li > button`) are not found. Tests: `test_a_click_on_one_of_several_options_sends_them_all`,
+  `test_a_click_keeps_the_options_beside_it`.
 - **Which step caused a request.** A step sets the trigger `step:sN` on every page's
   `NetworkRecorder`; a request records the trigger at the moment it starts (`triggered_by`).
   The trigger ends 1.5 s after the last step, request or navigation it caused (`IDLE_SECONDS`);
@@ -1261,6 +1272,15 @@ agent: propose_tool(name="prepare_job_application", type="dom_simulation", conse
        -> accepted
 ```
 
+The same stop is for two more kinds of form (#3):
+
+- **The waitlist of a sold-out item.** The plan call is told that a task which only fills a form does not break a
+  rule against sending it. Before, `--rule "Never send a waitlist form"` removed the whole task in some runs.
+- **An order that asks who orders.** The bundle (or quantity), the name, the phone and the email are one flow and one
+  tool. Places that the visitor decides later (a show for each place of a bundle) are left empty.
+
+These two are prompt rules only: code does not check them.
+
 Code holds it: `end_flow` refuses the outcome when the flow sent a write (a recorded write request,
 or any write the guard let through and counted, a native form POST included) or filled nothing,
 `check_tool_design` asks for `consequential: true`, `same_as` refuses to reuse a tool that is not
@@ -1678,7 +1698,13 @@ on two pages when the site has many of that kind (see "Stop before Send"). It as
   during this task" or "time budget spent during this task" (the stream is closed at once,
   `contextlib.aclosing`). A step is one model answer, or the tool calls of one answer; nothing is
   cancelled mid-call. The next `pick` then stops the run. Example: `--max-tokens 100`, answers of 60 tokens each: the second
-  answer brings the count to 120, the task ends, no third call is made. The task stays `running`; its `outcome` is `gave_up` if the agent called `give_up`, `failed` on the
+  answer brings the count to 120, the task ends, no third call is made. When the agent ends the task after a flow that
+  worked (also one that stopped before Send or the payment, also when a later try of it failed or the agent then called
+  `give_up`) and proposed no tool for it, it gets one reminder with the steps of that flow
+  (`DESIGN_REMINDER`, `REMINDER_STEPS` more steps, counted as `max_steps_per_task` is): without a design the drafter builds no
+  tool from the flow. When an error or a spent budget ends the reminder, the task keeps its status (`done` or `gave_up`) and its `result` says
+  `no tool design for ...`; a resume does not run it again. A
+  `--rescan` run gets no reminder. The task stays `running`; its `outcome` is `gave_up` if the agent called `give_up`, `failed` on the
   step limit, a budget, or any error from the agent (the reason goes in `result`), else `done`. `check` copies the recording into the segment and only then makes the outcome the `status`, so a crash before that leaves a `running` task that a resume runs again. The tokens of
   every answer (`usage_metadata.total_tokens`) are added to `budget.tokens`. The chat is saved in
   `transcripts` as `{"task", "messages": [{"role", "content"}]}` (tool calls written into the
@@ -2256,7 +2282,10 @@ Every tool of the draft gets one entry, in the order of the tools (`replay_draft
   - `failed`: a call answered another status (`the call with {"city": "a"} answered 404`), a call answered
     with a whole web page where data was expected (`web_page: true`, #581: a login page, or the site's own page
     for a path it no longer knows; `the call with {} answered with a web page, not data, after a redirect to /…`,
-    #688), or the two answers are the same.
+    #688), or the two answers are the same. A tool with `output` (#4) also fails when the answer does not have a picked
+    field (`the call with {} got an answer that has no field dish (gone)`) or is too large to pick from. When the picked
+    fields of the two answers are equal, the two calls are made again without `output`, and the whole answers are
+    compared: two shows can have the same price.
   - `not checked`: the scan sent fewer than two different inputs, or the replay could not judge a call
     (the same reasons as "not verified" above, or the call tried to send a write).
 - **A POST the permission file lists as a read** (#484, `plain_read`): an `api_call` POST whose exact path is in

@@ -14,6 +14,53 @@ from .forms import (_WHOLE_PLACEHOLDER, _choice_values, _field_input_errors, _lo
                     _selector_fields)
 
 
+def _squash(text: str) -> str:
+    return "".join(text.split()).lower()   # as the loader compares an option's text
+
+
+def choice_click_errors(name: str, tool: dict[str, Any], props: dict[str, Any], steps_index: _SelectorIndex,
+                        page_routes: dict[str, str], review_notes: list[str],
+                        known_exact_routes: set[str] | None = None) -> list[str]:
+    """#3: a page sells two ticket bundles, and the explorer clicked one. A click with a `value` takes the option from an
+    input: the selector is the recorded group, the value one whole {{input}}, and an enum holds only options that every
+    recording on the tool's pages has.
+    A tool with inputs that always clicks the same option is refused, unless a review note names the tool and the
+    option."""
+    errors: list[str] = []
+    for st, _, recorded, here in _walk_recorded(tool, steps_index, page_routes, known_exact_routes):
+        if st["op"] != "click":
+            continue
+        sel = st.get("selector")
+        steps = [s for s in here or recorded if s.get("choices")]
+        groups = [s["choices"] for s in steps if s["choices"]["selector"] == sel]
+        if (value := st.get("value")) is None:
+            if groups:
+                errors.append(f"{name}: click {sel} finds several options; add the value {{{{input}}}} that chooses one")
+            for s in steps if props and not groups else []:
+                if any(_names(name, note) and s["label"] in note for note in review_notes):
+                    continue
+                errors.append(f"{name}: click {sel} always chooses {s['label']!r}, one of: {' | '.join(s['choices']['labels'][:12])}. "
+                              f"The visitor chooses: write a click step with the selector {s['choices']['selector']} and the value "
+                              "{{input}} instead, and drop another fixed click on the same options; or add a review note naming "
+                              "the tool and this option that says why it is fixed")
+            continue
+        if not groups:
+            errors.append(f"{name}: click {sel} has a value, but the explorer recorded no options there: use the "
+                          "as_input step of get_flow's choices, or remove the value")
+            continue
+        match = _PLACEHOLDER.fullmatch(value)
+        schema = props.get(match.group(1)) if match else None
+        if not isinstance(schema, dict) or schema.get("type") != "string":
+            errors.append(f"{name}: the value of click {sel} must be one whole {{{{input}}}} of type string")
+            continue
+        known = set.intersection(*({_squash(t) for t in g["labels"]} for g in groups))
+        wrong = [v for v in _choice_values(schema) or [] if not isinstance(v, str) or _squash(v) not in known]
+        if wrong:
+            errors.append(f"{name}: input {match.group(1)} has {wrong[0]!r}, which is not an option of {sel} on each page the explorer saw; "
+                          "copy the texts from get_flow's choices, or use no enum when the options change")
+    return list(dict.fromkeys(errors))
+
+
 def _instance_specific_errors(name: str, tool: dict[str, Any], steps_index: _SelectorIndex,
                               controls: set[str], review_notes: list[str]) -> list[str]:
     """A reusable tool (it takes inputs) must not end on a click that opens one example result: the
@@ -28,7 +75,7 @@ def _instance_specific_errors(name: str, tool: dict[str, Any], steps_index: _Sel
         if st["op"] in ("fill", "select") and _PLACEHOLDER.search(str(st.get("value") or "")):
             seen_input = True
             continue
-        if st["op"] != "click" or not seen_input or not sel:
+        if st["op"] != "click" or not seen_input or not sel or st.get("value") is not None:
             continue
         labels = [s.get("label") or "" for s in steps_index.same(sel)]
         why = instance_specific(sel, labels, controls)

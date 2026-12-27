@@ -163,6 +163,16 @@ API_RULES = """
   /checkout or /reservation/{{roomid}}), never anything else: no full URLs, no guessed routes.
   Write each {id}-style part of the route as a {{placeholder}} naming a required input (the route
   /reservation/{id} becomes /reservation/{{roomid}}).
+- output: a read tool with a JSON answer returns only the fields that you pick. Without output the agent gets
+  the site's whole answer, with internal names and HTML. Example:
+  "output": {"from": "data.shows", "fields": {"show_id": "id", "name": "title", "date": "schedule.date"}}
+  from is the path to the list (or the one object); leave it out when the answer itself is that. Each entry of
+  fields is a clear new name in snake_case, and the path from the item. Use only keys of the answer's
+  inferred_schema, and prefer keys that are in its `required` (each item has them). Keep every id that another
+  tool takes, and every status or count field (sold, stock, capacity), and use the new names in the
+  description. Leave out image files, internal codes and layout text. When the answer is one list with page
+  numbers ({"items": [...], "page": 1, "total": 90}), from is the list, not a field that holds the whole list.
+  The tool returns plain text, so a new name never says html. A write tool has no output.
 - One request, one tool: two api_call tools with the same method and path and the same fixed query
   and body values are refused, also when their inputs differ. Paths that differ only in a part a page
   names (one content page, one event, one profile) are one tool with that part as an input, never one
@@ -459,6 +469,9 @@ AUTH_RULES = """
   person logs in on the page themselves. Make one
   tool that takes them there: `go_to_login` (or `go_to_signup`), a dom_simulation with one navigate step to
   the page's route from list_pages, consequential: false, no inputs; its evidence is that page.
+- A form for something else (a waitlist, an order) that offers a log-in or a way without an account ("new", "guest",
+  "no account") is not a log-in form: make its tool, choose the way without an account, fill only the fields of that
+  way, and stop before Send. Put only its log-in fields in `skipped`.
 """
 
 SECTIONS = {"api": API_RULES, "forms": FORM_RULES, "dom": DOM_RULES, "shop": SHOP_RULES, "auth": AUTH_RULES}
@@ -481,7 +494,8 @@ to invent:
      it opens. Keep every selector exactly as recorded, even a long :nth-of-type
      path: the validator accepts a recorded step selector as it is, and refuses one you changed,
      shortened or guessed. A positional selector (:nth-of-type) counts only on the route where it
-     was recorded (keep the design's available_on; each route in it needs its own recording) and
+     was recorded (keep the design's available_on, but when you leave out the first step and the next one was
+     recorded on another page, write that page; each route in it needs its own recording) and
      only for the same kind of step (a recorded
      select or fill for a select or fill, a click for a click). A fixed click that only closes a
      cookie or consent banner is not part of the task (the banner may be gone next time): leave it
@@ -537,6 +551,13 @@ to invent:
      the field has `loaded_by_page` options, describe them instead of an enum. Copy its limits.
      A select input missing from `input_fields` because two different fields matched needs an enum
      of the values the site takes, or a review note naming the tool and the input.
+   - get_flow's `choices` are clicks on one of several options (two ticket bundles). The visitor chooses, so make the
+     click an input: put `as_input` in place of the fixed click, with your input's name in its value. When the options
+     are fixed parts of the page, make the input an enum of the option texts, copied. When they change (a list of
+     shows or dates), use no enum, and say that the input is the name as the page shows it. An input that is not in
+     `required` skips its step when it is left out: use that for a choice the visitor can make later on the page. The
+     explorer may have clicked two options of one group to compare them: write one step for the group. When a choice
+     must stay fixed, add a review note naming the tool and the option.
    - A click in get_flow's `instance_specific` opens one example result the explorer picked (one
      job, one product: a long number in its selector or label). A tool with inputs is for any
      search, so end it at the submit; make the detail its own tool (with no inputs) or put it in
@@ -803,7 +824,8 @@ Find only these:
    consequential tool into one that is not.
    Reads that return the same data: a line that ends with [same data: N of M ... in X's saved answer] was
    compared by code: most of what that read returns, X returns too. Keep one tool for one piece of data.
-   A DOM read whose data an api_call read also returns is the weaker copy: drop it, kept X. Of two api_call
+   A DOM read whose data an api_call read also returns is the weaker copy: drop it, kept X, except when the
+   line says "not in it: 15, 00" and those numbers are useful data (a check-in time): both stay. Of two api_call
    reads, drop the one whose data is inside the other, kept X, except a read of one item by its id next to
    a list of many items (get_show_history next to list_past_shows): both stay.
    Tools that fill one form: a line that ends with [same form: fills the same fields as X] was compared by code:

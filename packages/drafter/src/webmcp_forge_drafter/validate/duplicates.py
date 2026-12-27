@@ -114,7 +114,7 @@ def _takes_every_value(mine: tuple[Any, ...] | None, theirs: tuple[Any, ...] | N
     tool's step (`mine`) can: the same fixed value, an input whose list has it, a list that holds the
     whole list of mine, or a free string with no limit that mine lacks. A free string covers only a
     free string (it is never taken to hold a list, nor a list to hold it)."""
-    if mine is None or theirs is None:  # a click: nothing to put in
+    if mine is None or theirs is None:  # a click with no value: nothing to put in
         return mine is None and theirs is None
     if "unknown" in (mine[0], theirs[0]):
         return False
@@ -131,7 +131,7 @@ def _takes_every_value(mine: tuple[Any, ...] | None, theirs: tuple[Any, ...] | N
 def _step_keys(steps: list[dict[str, Any]], props: dict[str, Any] | None = None
                ) -> list[tuple[str, str, Any]] | None:
     """Steps as (kind, selector_key, values), fill and select being one kind (values: _step_values;
-    None for a click); None when a step has no selector or is not a fill, select or click (a
+    None for a click with no value); None when a step has no selector or is not a fill, select or click (a
     navigate, a wait), so nothing is compared. `props` is the tool's input schema properties, None
     for a design's recorded steps."""
     keys = []
@@ -139,7 +139,8 @@ def _step_keys(steps: list[dict[str, Any]], props: dict[str, Any] | None = None
         kind = _STEP_CLASS.get(st.get("op", ""))
         if kind is None or not st.get("selector"):
             return None
-        keys.append((kind, selector_key(st["selector"]), _step_values(st, props) if kind == "field" else None))
+        keys.append((kind, selector_key(st["selector"]), 
+                     _step_values(st, props) if kind == "field" or st.get("value") is not None else None))
     return keys
 
 

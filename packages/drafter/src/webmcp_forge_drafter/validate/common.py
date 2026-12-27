@@ -341,3 +341,15 @@ def _family_route_error(name: str, route: str, page_routes: list[str]) -> str | 
                 "{placeholder} route needs 2 or more observed pages that differ only in that segment: name the "
                 "page's own route")
     return None
+
+
+# #610: key words that name a login token or a secret; "session" only on a text value, so a list
+# of show times (`"sessions": [...]`, `"session": {"time": ...}`) is not one.
+_SECRET_WORDS = {"token", "secret", "jwt", "password", "passwd", "apikey", "sid"}
+_PAGING_WORDS = {"page", "next", "prev", "previous", "cursor", "continuation", "pagination"}
+
+
+def _key_words(key: str) -> list[str]:
+    spaced = re.sub(r"(?<=[a-z0-9])(?=[A-Z])|(?<=[A-Z])(?=[A-Z][a-z])", " ", key)  # JWTToken -> JWT Token
+    words = re.split(r"[^a-z0-9]+", spaced.lower())
+    return words + ["apikey"] * any(a == "api" and b == "key" for a, b in zip(words, words[1:]))

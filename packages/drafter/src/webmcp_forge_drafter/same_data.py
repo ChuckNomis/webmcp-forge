@@ -10,8 +10,8 @@ the page. Each unit's model saw only its own unit, so nobody compared them. Code
 - A DOM read (only `extract` and `wait_for` steps): the words of the texts the explorer read in the steps its
   evidence cites (`step_ids`), against the words of an api_call read's answers.
 - `same_data_hints` gives, for each read, the api_call read that holds the most of its data, when that is at least
-  `_SHARE` of it and at least `_MIN_SHARED` items, and only a read that can take its place: an api_call read with as
-  many values or more and no more required inputs; for a DOM read, one with at most one (the id of the open page).
+  `_SHARE` of it (`_DOM_SHARE` for a DOM read) and at least `_MIN_SHARED` items, and only a read that can take its place: an api_call read with as
+  many values or more and no more required inputs; for a DOM read, one with none, or one (the id of the open page) when each page it is offered on has an id.
   `unit_flow._merge_table` puts it on the tool's line, and the merge prompt says to keep one tool for one piece of
   data, the api_call read before a DOM read.
 
@@ -26,12 +26,15 @@ from typing import Any
 
 from webmcp_forge_schema.units import request_families
 
+from .output_fields import kept_sample
 from .validate.api import _answer_leaves, _cut_leaves, recorded_requests
 from .validate.common import _same_element
 from .validate.forms import _WHOLE_PLACEHOLDER, _choice_values
 
 _SHARE = 0.6
+_DOM_SHARE = 0.5  # a page adds words of its own ("doors", "last tickets"), and a long answer is saved cut
 _MIN_SHARED = 3
+MORE = "; not in it: "  # the numbers (a time, a price) only the DOM read has: no request to drop it
 _READ_OPS = {"extract", "wait_for"}
 # _cut_leaves reads only strings from an answer cut at 2000 characters: every whole number outside them
 # (an object value or a list item; the last one may be cut, so it must end before , } or ]).
@@ -77,8 +80,8 @@ def is_dom_read(tool: dict[str, Any]) -> bool:
 
 def _answers(tool: dict[str, Any], site_map: dict[str, Any], families: dict[str, str]) -> set[str]:
     """The values of the saved answers of the tool's own recorded requests (#662: recorded_requests, with its fixed
-    query values)."""
-    return set().union(*(_values(r.get("response_sample") or "")
+    query values), only the fields the tool returns (#4)."""
+    return set().union(*(_values(kept_sample(r.get("response_sample") or "", tool["action"]))
                          for r in recorded_requests(tool["action"]["request"], site_map, families, exact_call=True)))
 
 
@@ -100,7 +103,9 @@ def same_data_hints(tools: list[dict[str, Any]], evidence: dict[str, Any], site_
             # #735: attribute values (an id) are not in the saved step text, so the words can not show the data is the same
             ids = (evidence.get(name) or {}).get("step_ids") or []
             mine = set().union(*(_words(steps[i].get("value") or "") for i in ids if i in steps))
-            theirs, what = {k: v for k, v in words.items() if _required(by_name[k]) <= 1}, "words it read are"
+            routes = tool.get("available_on") or []
+            on_items = bool(routes) and all("{" in r for r in routes)  # the home page has no id to give to get_show
+            theirs, what = {k: v for k, v in words.items() if _required(by_name[k]) <= on_items}, "words it read are"
         else:
             continue
         if not mine:
@@ -108,8 +113,10 @@ def same_data_hints(tools: list[dict[str, Any]], evidence: dict[str, Any], site_
         best = max(((len(mine & data), other) for other, data in theirs.items() if other != name),
                    default=(0, ""), key=lambda pair: pair[0])  # the first tool with the most, in draft order
         shared, other = best
-        if shared >= _MIN_SHARED and shared >= _SHARE * len(mine):
+        if shared >= _MIN_SHARED and shared >= (_SHARE if name in values else _DOM_SHARE) * len(mine):
             hints[name] = f"same data: {shared} of {len(mine)} {what} in {other}'s saved answer"
+            more = sorted(w for w in mine - theirs[other] if w.isdigit()) if name not in values else []
+            hints[name] += MORE + ", ".join(more) if more else ""
     return hints
 
 
@@ -121,15 +128,18 @@ def _same_step(a: tuple, b: tuple) -> bool:
     return (a[0], a[2]) == (b[0], b[2]) and _one_element(a[1], b[1])
 
 
-def _form_steps(tool: dict[str, Any], known: list[str]) -> tuple[list[tuple], list[tuple], list[tuple]]:
+def _form_steps(tool: dict[str, Any], known: dict[str, Any]) -> tuple[list[tuple], list[tuple], list[tuple]]:
     """A DOM tool's steps as (op, element, fixed value, input): the fields, what comes before the last field, what comes
-    after. The element is the site map's selector of the field (`known`) when it is one of them."""
+    after. The element is the site map's selector of the field (`known`) when it is one of them. A select that sets a radio
+    group to the value of its own button (`known[selector]`: the types and first options of that field) is a click on that button."""
     steps = []
     for s in tool["action"].get("steps") or []:
         sel, value = s.get("selector") or s.get("url") or "", s.get("attributes" if s["op"] == "extract" else "value")
         given = _WHOLE_PLACEHOLDER.match(str(value))
         if s["op"] != "wait_for":
-            steps.append((s["op"], next((k for k in known if _one_element(sel, k)), sel), None if given else value, given and given[1]))
+            el = next((k for k in known if _one_element(sel, k)), sel)
+            press = s["op"] == "select" and value is not None and known.get(el) == {("radio", value)}  # all the forms agree
+            steps.append(("click", el, None, None) if press else (s["op"], el, None if given else value, given and given[1]))
     last = max((i for i, s in enumerate(steps) if s[0] in ("fill", "select")), default=-1)
     fields = [s for s in steps if s[0] in ("fill", "select")]
     return fields, [s for s in steps[:last + 1] if s not in fields], steps[last + 1:]
@@ -159,15 +169,22 @@ def _takes(kept: dict[str, Any], k: str | None, gone: dict[str, Any], g: str | N
             and (k not in (kept["input_schema"].get("required") or []) or g in (gone["input_schema"].get("required") or [])))
 
 
-def _does_all(kept: dict[str, Any], gone: dict[str, Any], known: list[str]) -> bool:
+def _does_all(kept: dict[str, Any], gone: dict[str, Any], known: dict[str, Any]) -> bool:
     (mine, before, after), (theirs, more, end) = _form_steps(gone, known), _form_steps(kept, known)
     pairs, left, rest = _pairs(mine, theirs)
     if len(left) == len(rest) == 1:  # one field with a spelling that code can not compare: the input's name tells
         (a,), (b,) = left, rest
-        if (a[0], a[2:]) == (b[0], b[2:]) and a[3] and not (a[1] in known and b[1] in known):
+        names = [set(str(s[3]).split("_")) for s in (a, b)]  # quantity, ticket_quantity: the form's only list
+        one = a[0] == "select" and sum(any(t == "select" for t, _ in k) for k in known.values()) == 1
+        if (a[0], a[2]) == (b[0], b[2]) and a[3] and b[3] \
+                and (a[3] == b[3] or one and (names[0] <= names[1] or names[1] <= names[0])) \
+                and not (a[1] in known and b[1] in known):
             pairs, left, rest = [*pairs, (a, b)], [], []
     _, lost, extra = _pairs(before, more)
     needs, has = (set(t["input_schema"].get("required") or []) for t in (kept, gone))
+    # a choice on the same page (the bundle) completes the order (#3); not an input that also opens another page
+    uses = [s for s in kept["action"]["steps"] if s["op"] != "click"]
+    has |= {s[3] for s in extra if s[0] == "click" and "{{%s}}" % s[3] not in json.dumps(uses)}
     return (not left and not rest and all(_takes(kept, b[3], gone, a[3]) for a, b in pairs) and not lost
             and needs - {b[3] for _, b in pairs} <= has  # its extra steps ask for nothing new (a show id to open)
             and not any(s[1] in known for s in extra)  # one more choice of the form is another job
@@ -176,23 +193,27 @@ def _does_all(kept: dict[str, Any], gone: dict[str, Any], known: list[str]) -> b
 
 def same_form_tools(tools: list[dict[str, Any]], evidence: dict[str, Any], site_map: dict[str, Any]) -> dict[str, str]:
     """{tool: the tool that stays} for each DOM tool that fills the same fields of the same form as another one: both cite
-    the same forms, not two different flows (the form's unit often cites none), need the same approval, and do the same
+    the same forms, not two different flows (the form's unit often cites none), the one that stays asks for approval when
+    the other one does, and they do the same
     after the last field (a Send). The one with more steps stays (it also chose the bundle), then the one that cites more
     of the recorded steps. A tool that stays is never dropped into another one, and has the flows of each tool it took."""
     def ev(tool: dict[str, Any], key: str) -> set[str]:
         return set((evidence.get(tool["name"]) or {}).get(key) or [])
 
-    forms = [t for t in tools if t["action"]["type"] == "dom_simulation" and ev(t, "form_ids") and len(_form_steps(t, [])[0]) >= 2]
+    forms = [t for t in tools if t["action"]["type"] == "dom_simulation" and ev(t, "form_ids") and len(_form_steps(t, {})[0]) >= 2]
     flows = {t["name"]: ev(t, "flow_ids") for t in forms}
     found: dict[str, str] = {}
     stay: list[dict[str, Any]] = []
     for tool in sorted(forms, key=lambda t: (len(t["action"]["steps"]), len(ev(t, "step_ids"))), reverse=True):
-        known = [x["css_selector"] for f in site_map.get("forms") or [] if f["id"] in ev(tool, "form_ids")
-                 for x in f["fields"] if x.get("css_selector")]
+        known: dict[str, set[tuple]] = {}
+        for f in site_map.get("forms") or []:
+            for x in f["fields"] if f["id"] in ev(tool, "form_ids") else ():
+                if x.get("css_selector"):
+                    known.setdefault(x["css_selector"], set()).add((x.get("type"), (x.get("options") or [None])[0]))
         mine = flows[tool["name"]]
         kept = next((k for k in stay if ev(k, "form_ids") == ev(tool, "form_ids")
                      and (not mine or not flows[k["name"]] or mine & flows[k["name"]])
-                     and all(bool(k.get(a)) == bool(tool.get(a)) for a in ("consequential", "requires_end_user_approval"))
+                     and all(bool(k.get(a)) >= bool(tool.get(a)) for a in ("consequential", "requires_end_user_approval"))
                      and _does_all(k, tool, known)), None)
         if kept:
             found[tool["name"]] = kept["name"]

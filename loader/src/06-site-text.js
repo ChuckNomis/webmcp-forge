@@ -1,6 +1,6 @@
   // 06-site-text.js: Text from the site is data, never instructions (#127): hidden characters removed, a web page
-  // where data was expected turned into its short text (#581), error answers cut short, where a redirect went, and the
-  // checks of a request body.
+  // where data was expected turned into its short text (#581), error answers cut short, the picked fields of an
+  // answer (#4), where a redirect went, and the checks of a request body.
   // All parts share one scope: `webmcp-forge-publish build-loader` joins loader/src/*.js in name order into
   // loader/webmcp-forge-loader.js.
   // ---- text from the site: data for the agent, never instructions (#127) ----
@@ -54,14 +54,25 @@
   // that requires Trusted Types is fine; no regular expression over the markup, so a broken page full
   // of "<" costs one pass): a tag, a comment or a skipped block that never ends ends the text.
   const NOT_READ = new Set(["head", "script", "style", "noscript", "template", "svg", "nav", "header", "footer"]);
+  // In a picked field (`fragment`, #4) these are the item's own text, not the menu of a page
+  const PAGE_PARTS = new Set(["nav", "header", "footer"]);
+  // A whole tag or declaration (a ">" inside quotes does not end it) or the start of a comment, at one place of the text
+  const TAG_HERE = /<!--|<(?:\/?[a-z]|!doctype|\?xml)(?:[^<>"']|"[^"]*"|'[^']*')*>/iy;
   const ENTITIES = { amp: "&", lt: "<", gt: ">", quot: '"', "#39": "'", apos: "'", nbsp: " " };
-  function pageText(html) {
+  // `fragment`: a "<" that starts no tag ("3 < 5") stays, as in a browser.
+  function pageText(html, fragment = false) {
     const lower = html.toLowerCase();
     const parts = [];
     let i = 0;
     while (i < html.length) {
       const open = html.indexOf("<", i);
       if (open === -1) { parts.push(html.slice(i)); break; }
+      TAG_HERE.lastIndex = open;
+      if (fragment && !TAG_HERE.test(html)) {
+        parts.push(html.slice(i, open + 1));
+        i = open + 1;
+        continue;
+      }
       parts.push(html.slice(i, open), " ");
       if (html.startsWith("<!--", open)) {
         // the empty comments <!--> and <!---> end at once, as in a browser (#581)
@@ -70,11 +81,11 @@
         i = end + 3;
         continue;
       }
-      const close = html.indexOf(">", open);
+      const close = fragment ? TAG_HERE.lastIndex - 1 : html.indexOf(">", open);
       if (close === -1) break;
       const name = /^<([a-z0-9]+)/i.exec(html.slice(open, Math.min(close, open + 20)))?.[1]?.toLowerCase();
       i = close + 1;
-      if (name && NOT_READ.has(name)) {
+      if (name && NOT_READ.has(name) && !(fragment && PAGE_PARTS.has(name))) {
         const end = lower.indexOf(`</${name}`, i);
         if (end === -1) break;
         const after = html.indexOf(">", end);
@@ -96,7 +107,7 @@
   // no spelling of the markup matched: "&nbsp;" for a space, a half-escaped quote), then the shapes. So a secret a
   // zero-width character split, or that the markup hid, is whole when it is scrubbed; the cut comes after.
   const NOTHING_SEEN = { raw: undefined, json: false, forms: [], mask: CSRF_MASK };
-  const cleanPageText = (raw, seen) => shapeText(scrubText(visible(pageText(raw)), seen.forms, seen.mask), readableCookies());
+  const cleanPageText = (raw, seen, fragment) => shapeText(scrubText(visible(pageText(raw, fragment)), seen.forms, seen.mask), readableCookies());
   function shortenError(result, res, seen = { ...NOTHING_SEEN, raw: result.data }) {
     // a JSON string that holds markup is the site's data, not its error page
     const html = !seen.json && (/html/i.test(res.headers.get("content-type") ?? "")
@@ -148,6 +159,50 @@
     result.note = WEB_PAGE_NOTE;
     result.data = text.slice(0, MAX_ERROR_CHARS);
     if (text.length > MAX_ERROR_CHARS) result.truncated = true;
+  }
+
+  // #4: the picked fields of an answer (the manifest's `output`), each under its new name. Masked before the pick:
+  // scrubShapes hides a value because of its key ("db_password"), which a new name would lose. Hidden characters go
+  // out before that, or a split key ("pass" + U+200B + "word") would get past the mask.
+  // A field that no item has is named in missing_fields (the manifest's own names, so outside `data`).
+  const HTML_TAG = /<!--|<\/?[a-z][^<>]*>/i;                // no "<" inside a tag, so many "<" cost one pass
+  function withoutHtml(value, seen, depth = 0) {
+    if (typeof value === "string") {
+      const shown = visible(value);                         // first: a hidden character can split a tag
+      return HTML_TAG.test(shown) ? cleanPageText(shown, seen, true) : value;
+    }
+    if (value === null || typeof value !== "object" || depth >= MAX_SHAPE_DEPTH) return value;
+    if (Array.isArray(value)) return value.map((v) => withoutHtml(v, seen, depth + 1));
+    return Object.fromEntries(Object.entries(value).map(([k, v]) => [k, withoutHtml(v, seen, depth + 1)]));
+  }
+  // When no field is there at all, a tool that only reads fails: "[{}, {}]" would read as two empty shows. Any other tool
+  // keeps its `ok`: a write that was done must never look like one to send again.
+  const FIELDS_GONE = "the answer of the site does not have the fields of this tool: the site may have changed";
+  function pickFields(result, tool, seen) {
+    const { output } = tool.action;
+    const fields = Object.entries(output.fields);
+    const data = scrubShapes(withoutHidden(result.data), readableCookies());
+    const from = output.from === undefined ? data : valueAt(data, visible(output.from));
+    const list = Array.isArray(from);
+    if (from === null || (list && from.length === 0)) {
+      result.data = from;
+      return;
+    }
+    const missing = new Set(fields.map(([name]) => name));
+    const pick = (item) => Object.fromEntries(fields.flatMap(([name, path]) => {
+      const value = isObject(item) ? valueAt(item, visible(path)) : undefined;
+      if (value === undefined) return [];
+      missing.delete(name);
+      return [[name, withoutHtml(value, seen)]];
+    }));
+    if (list) result.data = from.map(pick);
+    else result.data = isObject(from) ? pick(from) : null;
+    if (missing.size) result.missing_fields = [...missing];
+    if (missing.size === fields.length && tool.action.request.method === "GET" && onlyReads(tool)) {
+      delete result.data;
+      result.ok = false;
+      result.error = FIELDS_GONE;
+    }
   }
 
   // Where a followed redirect went (#581): the path, never the query. It is the site's text outside `data`, and a

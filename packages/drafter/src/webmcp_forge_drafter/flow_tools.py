@@ -208,13 +208,13 @@ def base_flow_tool(flow: dict[str, Any], site_map: dict[str, Any]) -> FlowBase:
 
     steps_index = _SelectorIndex()
     for st in site_map.get("steps") or []:
-        steps_index.add(st["css_selector"], st)
+        steps_index.add_step(st)
     form_ids = list(dict.fromkeys(form_ids))
-    must, changes = _risk(doc["suggested_steps"], page_ids, form_ids, site_map, steps_index, requests)
+    action = steps_index.with_options({"type": "dom_simulation", "steps": doc["suggested_steps"]})
+    must, changes = _risk(action["steps"], page_ids, form_ids, site_map, steps_index, requests)
     # The floors exactly as the validator holds them (_floor_errors): a tool that cites or uses a
     # consequential design, or touches where a flow hit the payment page (a step, a navigate, a
     # request), must ask. Asked with an unapproved tool, any floor that holds gives an error.
-    action = {"type": "dom_simulation", "steps": doc["suggested_steps"]}
     floor = bool(_floor_errors(design["name"], {"consequential": False}, {"flow_ids": [flow["id"]]},
                                _footprint(action, None, pages), _floor_flows(site_map, steps, requests, origin)))
     consequential = (bool(design["consequential"]) or flow["outcome"] in ("stopped_at_payment", BEFORE_SEND)

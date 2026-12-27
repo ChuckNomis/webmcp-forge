@@ -1,5 +1,7 @@
 """#678: code writes each api_call tool's `output_schema` from the answers the scan recorded, loose enough to fit
 every real answer (the scanner saw only one or two)."""
+import pytest
+
 from webmcp_forge_schema.templating import path_template
 from webmcp_forge_drafter.output_schemas import fill_output_schemas
 
@@ -92,3 +94,44 @@ def test_code_owns_the_field():
     [read, write] = _fill(_api("get_menu", "/api/menu") | {"output_schema": stale}, form,
                           requests=[_req("r1", "https://golden.test/api/menu", None)])
     assert "output_schema" not in read and "output_schema" not in write
+
+
+def test_the_picked_fields_give_the_output_schema():
+    """#4: the schema has the new names, and only the fields that the tool returns."""
+    seen = {"type": "object", "properties": {"shows": {"type": "array", "items": {"type": "object", "properties": {
+        "id": {"type": "integer"}, "img": {"type": "string"}}, "required": ["id", "img"]}}}}
+    tool = _api("list_shows", "/api/shows")
+    tool["action"]["output"] = {"from": "shows", "fields": {"show_id": "id"}}
+    [out] = _fill(tool, requests=[_req("r1", "https://golden.test/api/shows", seen)])
+    assert out["output_schema"] == {"type": ["array", "null"], "items": {
+        "type": ["object", "null"], "properties": {"show_id": {"type": ["number", "null"]}}}}
+
+
+@pytest.mark.parametrize("new", ["a" * 42, "secondary_show_2_number"])
+def test_every_new_name_that_the_contract_permits_is_kept(new):
+    """The name is the draft's own, not site text: no length or token rule for a site key."""
+    tool = _api("list_rooms", "/api/rooms")
+    tool["action"]["output"] = {"fields": {new: "id"}}
+    [out] = _fill(tool, requests=[_req("r1", "https://golden.test/api/rooms", {"type": "array", "items": {
+        "type": "object", "properties": {"id": {"type": "integer"}}}})])
+    assert list(out["output_schema"]["items"]["properties"]) == [new]
+
+
+def test_a_read_that_returns_the_whole_answer_gets_a_note():
+    """#6: the reviewer sees each read tool with no picked fields, once."""
+    item = {"type": "object", "properties": {"id": {"type": "integer"}, "img": {"type": "string"}}}
+    picked = _api("get_room", "/api/room/{{id}}")
+    picked["action"]["output"] = {"fields": {"room_id": "id"}}
+    doc = {"manifest": {"tools": [picked, _api("get_hall", "/api/hall/{{id}}"), _api("get_day", "/api/day"),
+                                  _api("add_room", "/api/room", "POST")]}, "review_notes": ["kept"]}
+    site = _site_map(_req("r1", "https://golden.test/api/room/1", item), _req("r2", "https://golden.test/api/hall/1", item),
+                     _req("r3", "https://golden.test/api/day", {"type": "string"}),
+                     _req("r4", "https://golden.test/api/room", item, method="POST"))
+    fill_output_schemas(doc, site)
+    fill_output_schemas(doc, site)
+    kept, note = doc["review_notes"]
+    assert kept == "kept" and note.startswith("code: get_hall: returns the whole answer of the site")
+
+    doc["manifest"]["tools"][1]["action"]["output"] = {"fields": {"hall_id": "id"}}   # a repair picked the fields
+    fill_output_schemas(doc, site)
+    assert doc["review_notes"] == ["kept"]

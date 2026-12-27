@@ -65,6 +65,8 @@ What the reasons usually mean:
   or start the tool with the click that shows it.
 - an API answer such as 404 or 400, or two calls that got the same answer: the path, the method or an input
   does not reach the site the way the scan saw it. Build the request again from get_request.
+- "has no field": the site's answer does not have a field that the tool's output picks. Correct its path in
+  output, or remove that field.
 - "the loader refused the sample input": the input schema does not fit what the tool sends."""
 
 

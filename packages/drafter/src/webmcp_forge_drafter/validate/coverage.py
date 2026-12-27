@@ -184,7 +184,7 @@ class _SubmitContext:
     def of(cls, site_map: dict[str, Any]) -> "_SubmitContext":
         steps_index = _SelectorIndex()
         for st in site_map.get("steps") or []:
-            steps_index.add(st.get("css_selector"), st)
+            steps_index.add_step(st)
         routes = [p.get("route_template") or path_template(p.get("url") or "/") for p in site_map["pages"]]
         routes += [path_template(p["url"]) for p in site_map["pages"] if p.get("url")]
         return cls(site_map, {p["id"]: p.get("url") or "" for p in site_map["pages"]},

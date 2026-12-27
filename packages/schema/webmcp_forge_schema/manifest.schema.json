@@ -88,7 +88,24 @@
             "auth": { "type": "boolean" }
           }
         },
-        "navigate_to": { "type": "string", "pattern": "^/(?![/\\\\])\\S*$" }
+        "navigate_to": { "type": "string", "pattern": "^/(?![/\\\\])\\S*$" },
+        "output": { "$ref": "#/$defs/output_fields" }
+      }
+    },
+    "output_fields": {
+      "description": "Optional (#4), for a tool that reads: the fields of the answer that the tool returns. `from` is the path to the list or the object that holds them (absent: the answer itself). Each key of `fields` is the new name, each value the path from the item. The loader masks secrets first, then picks, and changes HTML in the picked text to plain text; a field that no item has is named in `missing_fields`. An older loader ignores it and returns the whole answer.",
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["fields"],
+      "properties": {
+        "from": { "$ref": "#/$defs/json_path" },
+        "fields": {
+          "type": "object",
+          "minProperties": 1,
+          "maxProperties": 40,
+          "propertyNames": { "pattern": "^[a-z][a-z0-9_]*$", "maxLength": 64 },
+          "additionalProperties": { "$ref": "#/$defs/json_path" }
+        }
       }
     },
     "csrf": {

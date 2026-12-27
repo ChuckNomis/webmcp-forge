@@ -44,7 +44,7 @@ def first_run_deps(tmp_path):
         say(plan, tokens=5),
         call("start_flow", {"name": "order"}),
         call("end_flow", {"why": "orders", "outcome": "completed"}),
-        say("t1 done", tokens=5),
+        say("t1 done", tokens=5), say("no visitor needs this flow as a tool"),   # the answer to DESIGN_REMINDER
     ], "button.order", "order")
 
 
@@ -52,7 +52,7 @@ def second_run_deps(tmp_path):
     return make_deps(tmp_path, [
         call("start_flow", {"name": "signup"}),
         call("end_flow", {"why": "joins", "outcome": "completed"}),
-        say("t2 done", tokens=5),
+        say("t2 done", tokens=5), say("no visitor needs this flow as a tool"),   # the answer to DESIGN_REMINDER
         call("give_up", {"reason": "no"}), say("bye", tokens=5),
     ], "button.join", "signup")
 
@@ -227,9 +227,9 @@ def crash_at_check(tmp_path, monkeypatch, db):
     deps, _ = make_deps(tmp_path, [
         say(plan, tokens=5),
         call("start_flow", {"name": "order"}),
-        call("end_flow", {"why": "orders", "outcome": "completed"}), say("t1 done", tokens=5),
+        call("end_flow", {"why": "orders", "outcome": "completed"}), say("t1 done", tokens=5), say("no tool"),
         call("start_flow", {"name": "signup"}),
-        call("end_flow", {"why": "joins", "outcome": "completed"}), say("t2 done", tokens=5),
+        call("end_flow", {"why": "joins", "outcome": "completed"}), say("t2 done", tokens=5), say("no tool"),
     ], "button.order", "order")
     deps.recorder.recs.append(FlowRecording(name="signup", steps=deps.recorder.steps(),
                                             requests=deps.recorder.requests()))
@@ -255,7 +255,7 @@ def test_crash_after_explore_before_check_runs_the_task_again(tmp_path, monkeypa
     crash_at_check(tmp_path, monkeypatch, db)
     deps, model = make_deps(tmp_path, [
         call("start_flow", {"name": "signup"}),
-        call("end_flow", {"why": "joins", "outcome": "completed"}), say("t2 again", tokens=5),
+        call("end_flow", {"why": "joins", "outcome": "completed"}), say("t2 again", tokens=5), say("no tool"),
     ], "button.join", "signup")
 
     async def go():

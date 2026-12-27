@@ -96,7 +96,7 @@ def test_numbers_and_one_character_values_count_also_in_a_cut_answer():
 def test_a_dom_read_compares_its_words_also_with_a_cut_answer():
     tools, evidence = _tools()
     hint = same_data_hints(tools, evidence, _site_map())["read_show"]
-    assert hint == "same data: 7 of 10 words it read are in list_events's saved answer"
+    assert hint == "same data: 7 of 10 words it read are in list_events's saved answer; not in it: 09, 45"
 
 
 def test_a_dom_read_that_also_reads_attributes_gets_no_hint():
@@ -106,11 +106,38 @@ def test_a_dom_read_that_also_reads_attributes_gets_no_hint():
     assert "read_show" not in same_data_hints(tools, evidence, _site_map())
 
 
+def test_a_list_read_off_the_home_page_points_to_the_list_not_to_a_read_that_needs_an_id():
+    """#3: the home page has no show id, so get_show can not take the place of a tool that reads its list."""
+    tools, evidence = _tools()
+    tools[-1]["available_on"] = ["/shows/{id}"]
+    sm = _site_map()
+    sm["steps"][1]["value"] = "10/02/2040 09:45 morning Ticketshop Nurit doors"
+    assert "in get_show's" in same_data_hints(tools, evidence, sm)["read_show"]
+    del tools[-1]["available_on"]  # offered on every page, also on those with no id
+    assert "in list_events's" in same_data_hints(tools, evidence, sm)["read_show"]
+    tools[-1]["available_on"] = ["/"]
+    hint = same_data_hints(tools, evidence, sm)["read_show"]
+    assert hint == "same data: 7 of 13 words it read are in list_events's saved answer; not in it: 09, 45"
+
+
 def test_the_merge_table_line_carries_the_hint():
     tools, evidence = _tools()
     joined = _Joined(tools=tools, evidence=evidence, tool_unit={t["name"]: "u1" for t in tools})
     line = next(l for l in _merge_table(joined, _site_map()).splitlines() if "tool get_show_seat_price " in l)
     assert line.endswith("[same data: 6 of 6 values of its saved answer are in get_show's saved answer]")
+
+
+def test_the_merge_is_asked_once_to_drop_a_dom_read_with_the_same_data():
+    tools, evidence = _tools()
+    site_map = _site_map()
+    site_map["steps"][1]["value"] = "10/02/2040 | doors"
+    joined = _Joined(tools=tools, evidence=evidence, tool_unit={t["name"]: "u1" for t in tools})
+    errors = lambda **edits: [e for e in merge_errors(MergeEdits(**edits), joined, site_map) if e.startswith("read_show: ")]
+    assert len(errors()) == 1 and "list_events's saved answer; drop read_show" in errors()[0]
+    assert errors(drop=[{"tool": "read_show", "reason": "same data", "kept": "list_events"}]) == []
+    site_map["steps"][1]["value"] = "10/02/2040 | doors 09:45"  # a time the answer does not have: the model decides
+    assert errors() == []
+    assert same_data_hints(tools, evidence, site_map)["read_show"].endswith("list_events's saved answer; not in it: 09, 45")
 
 
 def test_a_dom_read_dropped_into_an_api_read_gives_it_pages_but_not_its_read_flow():
@@ -276,7 +303,7 @@ def test_form_tools_that_differ_are_two_tools():
         [FROM_FLOW[0], ("fill", "#city"), *FROM_FLOW[2:]],                   # two fields that code can not match
     ):
         assert _same_form(form, _waitlist("b", *other)) == {}, other
-    assert _same_form(form, _waitlist("b", *FROM_FLOW, consequential=False)) == {}
+    assert _same_form(form, _waitlist("b", ("click", "div.x"), *FROM_FLOW, consequential=False)) == {}  # it would not ask
     # after the last field the order counts, and what an extract reads
     send, extract = [("click", "#show"), ("click", "#send")], _waitlist("b", *FROM_FLOW, ("extract", "#result"))
     assert _same_form(_waitlist("a", *FROM_FORM, *send), _waitlist("b", *FROM_FLOW, *send))
@@ -330,6 +357,31 @@ def test_the_tool_that_stays_needs_no_input_that_the_other_one_does_not_have():
     assert _same_form(form, fixed) == {"a": "b"}
 
 
+def test_a_tool_for_the_whole_order_takes_the_tool_that_only_fills_its_details():
+    """#3: one tool chose the bundle and one filled the name; an agent called only the second one."""
+    details = _waitlist("fill_details", *FROM_FORM, consequential=False)
+    order = _waitlist("prepare_order", ("click", "div.bundles > span"), *FROM_FLOW, required=["bundle"], bundle={"enum": ["5 + 1", "9 + 2"]})
+    order[0]["action"]["steps"][0]["value"] = "{{bundle}}"
+    assert _same_form(details, order) == {"fill_details": "prepare_order"}
+    order[0]["action"]["steps"].insert(0, {"op": "navigate", "url": "/shows/{{bundle}}"})  # it opens another page
+    assert _same_form(details, order) == {}
+
+
+def test_two_ways_to_press_one_radio_button_are_one_step():
+    """#3: the form's tool sets the group to \"0\", the flow's tool clicks that button; both waitlist tools stayed."""
+    site = {"forms": [{"id": "f3", "fields": [{"css_selector": "#guest", "type": "radio", "options": ["0", "1"]},
+                                              *({"css_selector": s} for s in ("#name", "#email")),
+                                              {"css_selector": "form:has(#guest) select", "type": "select", "options": ["1", "2"]}]}]}
+    flow = _waitlist("b", *FROM_FLOW[:-1], ("select", "form select.count", "{{ticket_count}}"), step_ids=["s1"])
+    for value, found in (("0", {"a": "b"}), ("1", {})):
+        form = _waitlist("a", ("select", "#guest", value), *FROM_FORM[1:])
+        assert same_form_tools([form[0], flow[0]], {"a": form[1], "b": flow[1]}, site) == found, value
+    form, evidence = _waitlist("a", ("select", "#guest", "0"), *FROM_FORM[1:]), {"a": form[1], "b": flow[1]}
+    for extra in ({"id": "f3", "fields": [{"css_selector": "#children", "type": "select", "options": ["0"]}]},   # which list is ticket_count?
+                  {"id": "f3", "fields": [{"css_selector": "#guest", "type": "radio", "options": ["1", "0"]}]}):  # another value there
+        assert same_form_tools([form[0], flow[0]], evidence, {"forms": [*site["forms"], extra]}) == {}
+
+
 def test_three_equal_tools_go_into_one():
     tools = [_waitlist(n, *FROM_FORM, step_ids=["s1", "s2"][:i]) for i, n in enumerate("abc")]
     assert _same_form(*tools) == {"a": "c", "b": "c"}
@@ -348,3 +400,10 @@ def test_the_merge_must_drop_one_of_two_tools_for_one_form():
         "join_waitlist and prepare_waitlist fill the same fields of the same form; drop join_waitlist, kept prepare_waitlist"]
     for gone, kept in (("join_waitlist", "prepare_waitlist"), ("prepare_waitlist", "join_waitlist")):
         assert merge_errors(MergeEdits(drop=[{"tool": gone, "reason": "the same form", "kept": kept}]), joined, SITE) == []
+
+
+def test_a_field_that_a_read_drops_is_not_data_that_it_returns():
+    """#4: get_show that picks one field can not take the place of the price read."""
+    tools, evidence = _tools()
+    tools[1]["action"]["output"] = {"from": "item", "fields": {"show_id": "id"}}
+    assert "get_show_seat_price" not in same_data_hints(tools, evidence, _site_map())

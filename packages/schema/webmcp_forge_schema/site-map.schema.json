@@ -182,6 +182,17 @@
         "value": { "type": "string", "description": "Kept only for fake identity values and choices; never for password or card fields." },
         "request_ids": { "type": "array", "items": { "type": "string", "pattern": "^r\\d+$" } },
         "navigated_to": { "type": ["string", "null"] },
+        "choices": {
+          "description": "#3: a click on one of several options beside each other: the selector of the group, and the text and the selector of each option (in the same order).",
+          "type": "object",
+          "additionalProperties": false,
+          "required": ["selector", "labels", "selectors"],
+          "properties": {
+            "selector": { "type": "string" },
+            "labels": { "type": "array", "minItems": 2, "maxItems": 50, "uniqueItems": true, "items": { "type": "string", "minLength": 1 } },
+            "selectors": { "type": "array", "minItems": 2, "maxItems": 50, "items": { "type": "string", "minLength": 1 } }
+          }
+        },
         "unstable": { "const": true, "description": "#487: on a new load of its page the selector no longer found its element (one element of its tag with its label was there): no tool may use it." }
       }
     },

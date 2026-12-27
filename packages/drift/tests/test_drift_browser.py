@@ -473,3 +473,15 @@ def test_the_drift_probe_walks_up_through_the_prototypes(drift_browser, dish_bar
         dom_tool("type_coupon", [{"op": "fill", "selector": "promo-widget >>> input[name=coupon]", "value": "x"}])]))
 
     assert by["type_coupon"].status == OK, by["type_coupon"].reason
+
+
+def test_a_site_that_renames_a_picked_field_is_reported(drift_browser, dish_bar):
+    """#4, through the real loader: the same tool is ok before the rename and broken after it."""
+    tool = get_tool("list_shows", "/api/shows")
+    tool["action"]["output"] = {"from": "shows", "fields": {"show_id": "id", "name": "title"}}
+    dish_bar.api["/api/shows"] = (200, "application/json", '{"shows": [{"id": 1, "title": "A"}]}')
+    assert by_name(run(drift_browser, dish_bar, [tool]))["list_shows"].status == OK
+
+    dish_bar.api["/api/shows"] = (200, "application/json", '{"shows": [{"id": 1, "heading": "A"}]}')
+    result = by_name(run(drift_browser, dish_bar, [tool]))["list_shows"]
+    assert result.status == BROKEN and "no field name (shows: title)" in result.reason

@@ -160,6 +160,59 @@ def test_explore_opens_the_start_page_first(tmp_path):
     assert log[0] == ("navigate_page", {"type": "url", "url": SITE + "order-a-ticket"})
 
 
+def _flow_deps(tmp_path, *answers, outcome="completed"):
+    steps = [step("s1", "click", sel="button.go")]
+    rec = FakeRecorder(steps=steps, recs=[FlowRecording(name="order", steps=steps, requests=[])])
+    return _deps(tmp_path, [call("start_flow", {"name": "order"}), call("end_flow", {"why": "w", "outcome": outcome}),
+                            *answers], recorder=rec)
+
+
+def _propose(**over):
+    return call("propose_tool", {"name": "order", "type": "dom_simulation", "consequential": False, "description": "d",
+                                 "inputs": {}, "fixed": ["s1"], **over})
+
+
+def test_an_agent_that_forgets_the_design_is_reminded_once(tmp_path):
+    deps = _flow_deps(tmp_path, say("done"), _propose(), say("done"), outcome="stopped_at_payment")
+    state = _run_task(_state("order a ticket"), deps)
+    assert state["flows"][0]["tool"]["name"] == "order" and state["tasks"][0]["status"] == "done"
+    assert "The flow 'order' has no tool design" in deps.llm.calls[3][-1].content
+
+
+def test_a_good_flow_is_not_hidden_by_a_failed_second_try_or_a_give_up(tmp_path):
+    steps = [step("s1", "click", sel="button.go")]
+    again = [step("s2", "click", sel="button.go")]
+    rec = FakeRecorder(steps=steps + again, recs=[FlowRecording(name="order", steps=steps, requests=[]),
+                                                  FlowRecording(name="order", steps=again, requests=[])])
+    end = lambda outcome: call("end_flow", {"why": "w", "outcome": outcome})
+    deps = _deps(tmp_path, [call("start_flow", {"name": "order"}), end("stopped_at_payment"),
+                            call("start_flow", {"name": "order"}), end("failed"), call("give_up", {"reason": "payment"}),
+                            say("done"), _propose(), say("done")], recorder=rec)
+    state = _run_task(_state("order a ticket"), deps)
+    assert [bool(f["tool"]) for f in state["flows"]] == [True, False] and state["tasks"][0]["status"] == "gave_up"
+    assert "s1 click button.go" in deps.llm.calls[6][-1].content
+
+
+def test_a_reminder_that_a_budget_ends_leaves_its_reason_in_the_result(tmp_path):
+    deps = _flow_deps(tmp_path, say("done"), say("no answer in time", tokens=1000), say("done"))
+    deps.limits["max_tokens"] = 900
+    task = _run_task(_state("order a ticket"), deps)["tasks"][0]
+    assert task["status"] == "done" and task["result"].startswith("no tool design for 'order': token budget spent")
+
+
+def test_a_flow_with_a_design_or_that_failed_gets_no_reminder(tmp_path):
+    for answers, outcome in (((_propose(), say("done")), "completed"), ((say("done"),), "failed")):
+        deps = _flow_deps(tmp_path, *answers, outcome=outcome)
+        assert _run_task(_state("order a ticket"), deps)["tasks"][0]["status"] == "done"
+        assert deps.llm.cursor == len(deps.llm.responses)
+
+
+def test_a_click_that_is_no_choice_is_told_to_be_fixed(tmp_path):
+    deps = _flow_deps(tmp_path, _propose(inputs={"show": "s1"}, fixed=[]), _propose(), say("done"))
+    assert _run_task(_state("order a ticket"), deps)["flows"][0]["tool"]["fixed"] == ["s1"]
+    assert "put s1 in fixed" in deps.llm.calls[3][-1].content
+
+
 def test_step_limit_marks_the_task_failed(tmp_path):
     deps = _deps(tmp_path, [call("note", {"text": f"n{i}"}) for i in range(20)],
                  limits={"max_steps_per_task": 1})   # recursion_limit 1 * 2 + 5 = 7
@@ -619,6 +672,7 @@ def test_a_rule_against_buying_keeps_the_purchase_task_up_to_payment(tmp_path):
     run_async(plan(_state(), deps))
     system, text = deps.llm.calls[0][0].content, deps.llm.calls[0][1].content
     assert "does not break a rule against buying, unless the rule forbids starting an order" in text
+    assert "only fills a form and stops before Send does not break a rule against sending it" in text
     assert "a rule that forbids starting an order or opening the checkout does" in system
     assert "never a step that creates an order or a booking, logs in or pays" in system
     assert "not sold out" in system

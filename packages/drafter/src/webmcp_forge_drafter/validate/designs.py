@@ -2,7 +2,7 @@
 from __future__ import annotations
 
 import re
-from dataclasses import dataclass
+from dataclasses import dataclass, field
 from typing import Any
 from urllib.parse import urlsplit
 
@@ -58,10 +58,10 @@ def _floor_flows(site_map: dict[str, Any], steps: dict[str, dict[str, Any]],
         commit = _SelectorIndex()
         for s in flow_steps:
             if any(_is_write(requests[r]) for r in s["request_ids"] if r in requests):
-                commit.add(s["css_selector"], s["id"])
+                commit.add_step(s, s["id"])
         clicks = [s for s in flow_steps if s["kind"] in ("click", "check")]
         if clicks:
-            commit.add(clicks[-1]["css_selector"], clicks[-1]["id"])
+            commit.add_step(clicks[-1], clicks[-1]["id"])
         writes = [requests[r] for r in flow["request_ids"] if r in requests]
         endpoints = {(r["method"], _norm(r["path_template"])) for r in writes
                      if r["method"] not in ("GET", "HEAD") and r.get("role") != "background"}
@@ -69,7 +69,7 @@ def _floor_flows(site_map: dict[str, Any], steps: dict[str, dict[str, Any]],
         cut = len([s for s in flow["steps"][:stop] if s in steps]) if stop is not None else len(flow_steps)
         pay_steps = _SelectorIndex()
         for s in flow_steps[cut:]:
-            pay_steps.add(s["css_selector"], s["id"])
+            pay_steps.add_step(s, s["id"])
         pay_routes, pay_requests = _went_and_sent(flow, flow_steps, cut, pages, requests, origin)
         floors.append(_Floor(flow["id"], payment, bool(tool.get("consequential")), commit, endpoints,
                              pay_steps, pay_routes, pay_requests))
@@ -123,6 +123,7 @@ class _Footprint:
     # The requests it may send: (method, or None for any method; normalised path; in words, such as
     # "request POST /api/message" or "form #f (POST /api/message)").
     sends: list[tuple[str | None, str, str]]
+    form_ids: set[str] = field(default_factory=set)  # the forms a declarative_form may submit
 
     def sent(self, keys: Any) -> tuple[str, Any] | None:
         """The first request it may send that is one of `keys` ((method, normalised path), a set or a
@@ -199,7 +200,7 @@ def _footprint(action: dict[str, Any], form: dict[str, Any] | None,
         selectors += [("submit", s) for s in dict.fromkeys(submits)]
         selectors += [("field", s) for s in dict.fromkeys(fields) if s]
         sends = _form_sends(action["form_selector"], form, pages_by_id)
-    return _Footprint(selectors, navigates, sends)
+    return _Footprint(selectors, navigates, sends, {form["id"]} if kind == "declarative_form" and form is not None else set())
 
 
 @dataclass
@@ -358,6 +359,7 @@ class _BeforeSend:
     submits: _SelectorIndex  # the Send control of every filled form -> form id
     sends: dict[tuple[str, str], str]  # (method, route key) a filled form's submit sends -> form id
     posts_to: dict[str, str]  # route key a filled form's submit sends to (not its own page) -> form id
+    forms: set[str]  # the filled forms, without a safe one (a search)
 
 
 def _before_send_designs(site_map: dict[str, Any], steps: dict[str, dict[str, Any]],
@@ -393,7 +395,7 @@ def _before_send_designs(site_map: dict[str, Any], steps: dict[str, dict[str, An
         inner_clicks = _SelectorIndex()
         for sid in ids[first:last]:
             if steps[sid]["kind"] == "click":
-                inner_clicks.add(steps[sid]["css_selector"], sid)
+                inner_clicks.add_step(steps[sid], sid)
         linked: dict[str, dict[str, Any]] = {}
         for s in field_steps:
             link = link_field(s, forms)
@@ -435,7 +437,7 @@ def _before_send_designs(site_map: dict[str, Any], steps: dict[str, dict[str, An
                 if req is not None and req["method"] not in ("GET", "HEAD"):
                     sends.setdefault((req["method"], _norm(req["path_template"])), f["id"])
         found.append(_BeforeSend(flow["id"], fields, routes, field_steps[-1]["id"], inner_clicks, boxes, submits,
-                                 sends, posts_to))
+                                 sends, posts_to, {f["id"] for f in linked.values() if f["risk"] != "safe"}))
     return found
 
 
@@ -484,6 +486,9 @@ def _before_send_errors(name: str, tool: dict[str, Any], ev: dict[str, Any], fp:
                 if (method is None or method == m) and (key in (path, _route_key(path)) or _loose(key) == _loose(path)):
                     sends.append(f"{name}: {words} sends what form {fid} sends, {left}; a tool from it never sends it")
                     break
+        if (submitted := sorted(fp.form_ids & d.forms)) and not sends:   # a script may send it whatever its method says (a GET, or none)
+            sends.append(f"{name}: a declarative_form submits form {submitted[0]}, {left}; use a dom_simulation that only "
+                         "fills its fields")
         for where, url in dict.fromkeys(fp.navigates):
             fid = d.posts_to.get(_route_key(url))
             if fid:
@@ -525,4 +530,5 @@ def _merge_footprints(footprints: list[_Footprint]) -> _Footprint:
     """One footprint for all of them: what any of them touches."""
     return _Footprint(list(dict.fromkeys(s for fp in footprints for s in fp.selectors)),
                       list(dict.fromkeys(n for fp in footprints for n in fp.navigates)),
-                      list(dict.fromkeys(s for fp in footprints for s in fp.sends)))
+                      list(dict.fromkeys(s for fp in footprints for s in fp.sends)),
+                      set().union(*(fp.form_ids for fp in footprints)))
