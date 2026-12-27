@@ -113,6 +113,8 @@ def test_a_list_read_off_the_home_page_points_to_the_list_not_to_a_read_that_nee
     sm = _site_map()
     sm["steps"][1]["value"] = "10/02/2040 09:45 morning Ticketshop Nurit doors"
     assert "in get_show's" in same_data_hints(tools, evidence, sm)["read_show"]
+    del tools[-1]["available_on"]  # offered on every page, also on those with no id
+    assert "in list_events's" in same_data_hints(tools, evidence, sm)["read_show"]
     tools[-1]["available_on"] = ["/"]
     hint = same_data_hints(tools, evidence, sm)["read_show"]
     assert hint == "same data: 7 of 13 words it read are in list_events's saved answer"
@@ -348,6 +350,8 @@ def test_a_tool_for_the_whole_order_takes_the_tool_that_only_fills_its_details()
     order = _waitlist("prepare_order", ("click", "div.bundles > span"), *FROM_FLOW, required=["bundle"], bundle={"enum": ["5 + 1", "9 + 2"]})
     order[0]["action"]["steps"][0]["value"] = "{{bundle}}"
     assert _same_form(details, order) == {"fill_details": "prepare_order"}
+    order[0]["action"]["steps"].insert(0, {"op": "navigate", "url": "/shows/{{bundle}}"})  # it opens another page
+    assert _same_form(details, order) == {}
 
 
 def test_three_equal_tools_go_into_one():

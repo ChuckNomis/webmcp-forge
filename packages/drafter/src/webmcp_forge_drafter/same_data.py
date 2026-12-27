@@ -103,7 +103,7 @@ def same_data_hints(tools: list[dict[str, Any]], evidence: dict[str, Any], site_
             ids = (evidence.get(name) or {}).get("step_ids") or []
             mine = set().union(*(_words(steps[i].get("value") or "") for i in ids if i in steps))
             routes = tool.get("available_on") or []
-            on_items = all("{" in r for r in routes)  # the home page has no id to give to get_show
+            on_items = bool(routes) and all("{" in r for r in routes)  # the home page has no id to give to get_show
             theirs, what = {k: v for k, v in words.items() if _required(by_name[k]) <= on_items}, "words it read are"
         else:
             continue
@@ -172,7 +172,9 @@ def _does_all(kept: dict[str, Any], gone: dict[str, Any], known: list[str]) -> b
             pairs, left, rest = [*pairs, (a, b)], [], []
     _, lost, extra = _pairs(before, more)
     needs, has = (set(t["input_schema"].get("required") or []) for t in (kept, gone))
-    has |= {s[3] for s in extra if s[0] == "click"}  # a choice on the same page (the bundle) completes the order (#3)
+    # a choice on the same page (the bundle) completes the order (#3); not an input that also opens another page
+    uses = [s for s in kept["action"]["steps"] if s["op"] != "click"]
+    has |= {s[3] for s in extra if s[0] == "click" and "{{%s}}" % s[3] not in json.dumps(uses)}
     return (not left and not rest and all(_takes(kept, b[3], gone, a[3]) for a, b in pairs) and not lost
             and needs - {b[3] for _, b in pairs} <= has  # its extra steps ask for nothing new (a show id to open)
             and not any(s[1] in known for s in extra)  # one more choice of the form is another job

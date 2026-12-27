@@ -3386,7 +3386,10 @@ def test_a_slug_route_write_with_an_ending_in_the_tool_path_still_gets_the_floor
 
 @pytest.mark.parametrize("options, labels, kept", [
     (["0", "1", "2"], ["*Tickets*", "1", "2"], ["1", "2"]),
-    (["0", "1", "2"], ["No children", "1", "2"], ["0", "1", "2"]),
+    (["0", "1", "2"], ["- Choose -", "1", "2"], ["1", "2"]),
+    (["0", "1", "2"], ["בחר כמות", "1", "2"], ["1", "2"]),
+    *((["0", "1", "2"], [real, "1", "2"], ["0", "1", "2"])
+      for real in ("No children", " No children", "- None -", "$0 (free)", "Pick up at store", "Selected none")),
     (["0", "1", "2"], ["0", "1", "2"], ["0", "1", "2"]),
 ])
 def test_an_empty_first_quantity_is_no_option(options, labels, kept):

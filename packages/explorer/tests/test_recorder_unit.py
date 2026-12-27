@@ -921,6 +921,14 @@ def test_a_short_number_typed_later_keeps_the_options_and_a_field_selector(tmp_p
     assert amount["css_selector"] == 'input[placeholder="Amount (100 - 5000)"]'
 
 
+def test_a_short_numeric_password_never_stays_in_a_selector(tmp_path):
+    rec = _id_recorder(tmp_path)
+    rec._on_typed_secret(None, {"value": "734291"})
+    rec._typed.add("734291", secret=False)   # typed again in a plain field: still a secret
+    _fill(rec, "", selector='button[aria-label="Code 734291"]')
+    assert "734291" not in str(rec._export_steps(rec._steps))
+
+
 def test_options_with_a_phone_number_are_dropped(tmp_path):
     rec = _id_recorder(tmp_path)
     _choose(rec, ["Call 5551234", "9+2"])

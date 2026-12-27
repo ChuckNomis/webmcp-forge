@@ -535,9 +535,12 @@ async def explore(state: ExplorerState, deps: Deps) -> dict:
             messages = [*messages, HumanMessage(DESIGN_REMINDER.format(name=name))]
             try:
                 await run(REMINDER_STEPS)
-            except Exception:
-                pass
-            error = None   # the task itself was done; pick stops the run when a budget is spent
+            except Exception as exc:
+                error = f"{type(exc).__name__}: {exc}"
+            if error and _without_design(ctx):   # the task itself was done; pick stops the run when a budget is spent
+                task["result"] = redact_text(f"no tool design for '{name}': {error}",
+                                             typed_values(messages, work.get("identity") or {}))[:MAX_RESULT_CHARS]
+            error = None
     except GraphRecursionError:
         error = f"step limit reached ({max_steps} steps)"
     except Exception as exc:   # the agent or a tool broke: this task fails, the run goes on

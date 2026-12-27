@@ -179,6 +179,13 @@ def test_an_agent_that_forgets_the_design_is_reminded_once(tmp_path):
     assert "The flow 'order' has no tool design" in deps.llm.calls[3][-1].content
 
 
+def test_a_reminder_that_a_budget_ends_leaves_its_reason_in_the_result(tmp_path):
+    deps = _flow_deps(tmp_path, say("done"), say("no answer in time", tokens=1000), say("done"))
+    deps.limits["max_tokens"] = 900
+    task = _run_task(_state("order a ticket"), deps)["tasks"][0]
+    assert task["status"] == "done" and task["result"].startswith("no tool design for 'order': token budget spent")
+
+
 def test_a_flow_with_a_design_or_that_failed_gets_no_reminder(tmp_path):
     for answers, outcome in (((_propose(), say("done")), "completed"), ((say("done"),), "failed")):
         deps = _flow_deps(tmp_path, *answers, outcome=outcome)

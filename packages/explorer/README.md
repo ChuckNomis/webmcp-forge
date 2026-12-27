@@ -738,7 +738,7 @@ How it works:
   the same parent, 2 to 50, each with a different text of at most 80 characters, and only when the step's selector ends in a position
   (`:nth-of-type(2)`). The group's selector finds these elements and no other one. The options are dropped when one
   holds typed text, a login secret, an email, a phone or a card number, or when the selector is rebuilt at the flow's
-  end; the log never has them. A typed number under 7 digits does not count: "100" typed as an amount is not personal
+  end; the log never has them. A typed number under 7 digits does not count, except a password or a card value: "100" typed as an amount is not personal
   text in the option "9+2 - 1,100", nor in the selector of the field itself (`scrub(short_numbers=False)`). The replay chooses the first recorded option when the input has no enum (`sample_args`). Good: a tool can take the choice as an input. Bad: options in separate parents
   (`li > button`) are not found. Tests: `test_a_click_on_one_of_several_options_sends_them_all`,
   `test_a_click_keeps_the_options_beside_it`.
@@ -1700,7 +1700,9 @@ on two pages when the site has many of that kind (see "Stop before Send"). It as
   cancelled mid-call. The next `pick` then stops the run. Example: `--max-tokens 100`, answers of 60 tokens each: the second
   answer brings the count to 120, the task ends, no third call is made. When the agent ends the task after a flow that
   worked (also one that stopped before Send or the payment) and proposed no tool for it, it gets one reminder
-  (`DESIGN_REMINDER`, at most `REMINDER_STEPS` more steps): without a design the drafter builds no tool from the flow. A
+  (`DESIGN_REMINDER`, `REMINDER_STEPS` more steps, counted as `max_steps_per_task` is): without a design the drafter builds no
+  tool from the flow. When an error or a spent budget ends the reminder, the task is still `done` and its `result` says
+  `no tool design for ...`; a resume does not run it again. A
   `--rescan` run gets no reminder. The task stays `running`; its `outcome` is `gave_up` if the agent called `give_up`, `failed` on the
   step limit, a budget, or any error from the agent (the reason goes in `result`), else `done`. `check` copies the recording into the segment and only then makes the outcome the `status`, so a crash before that leaves a `running` task that a resume runs again. The tokens of
   every answer (`usage_metadata.total_tokens`) are added to `budget.tokens`. The chat is saved in

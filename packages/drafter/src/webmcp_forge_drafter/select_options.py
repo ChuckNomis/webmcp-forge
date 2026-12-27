@@ -33,8 +33,8 @@ from pydantic import BaseModel
 from .site_index import link_field
 from .validate import CODE_NOTE, _OPS_FOR_KIND, _WHOLE_PLACEHOLDER, _allowed_choices, _SelectorIndex, _walk_recorded
 
-# A label that asks for a choice ("*כמות כרטיסים*", "- choose -"), not one that names a value ("No children").
-_HEADING = re.compile(r"\W|(?:select|choose|pick|בחר)", re.IGNORECASE)
+# A label that asks for a choice ("*כמות כרטיסים*", "- choose -"), not one that names a value ("- None -", "$0 (free)").
+_HEADING = re.compile(r"\s*\*\D+$|\W*(?:select|choose|בחרו?|בחר/י)\b\D*$", re.IGNORECASE)
 _ANY_PLACEHOLDER = re.compile(r"\{\{\s*(\w+)\s*\}\}")
 
 Answer = TypeVar("Answer", bound=BaseModel)

@@ -310,7 +310,7 @@ answer that keeps both is sent back once (`merge_errors`). Still both after that
   steps may not touch a field of the form: a click on `#subscribe` is another choice, so both tools stay.
 - The tool that stays takes each listed value of the other one, and requires no input that the other one leaves optional
   or does not have, except a choice it clicks on the same page (`bundle`: an order tool replaces a tool that only fills
-  the name and phone, #3) (a flow's tool that first opens `/shows/{{show_id}}` does not replace one that fills the open page).
+  the name and phone, #3; not when that input also opens another page) (a flow's tool that first opens `/shows/{{show_id}}` does not replace one that fills the open page).
   Lengths and patterns are not compared: two answers of the model give one field different limits.
 - Two tools that cite two different flows are never one pair. The tool from the form's unit often cites no flow: that is
   a pair. The tool that stays then has the other one's flow, so it never takes the tools of two different flows.
@@ -889,7 +889,7 @@ code: search_jobs_by_category_and_region: region enum set from the form's option
   so only the bad values go (none left: every option); otherwise it gets every option. `type`
   becomes `string` when it was missing.
 - **The empty choice.** A first option `0` whose label is a heading (`*Tickets*`, `- choose -`) is no option: a quantity of
-  `0` prepares nothing (#3). `0` with the label `0` or `No children` stays.
+  `0` prepares nothing (#3). `0` with a label that names a value (`0`, `No children`, `- None -`) stays.
 - **Description.** When the field has `option_labels`, the description maps each value to its
   label (`Values (what the page shows): all_locations = כל האיזורים; ...`): written when the
   description was empty or code removed bad values (the model most likely miscopied them there
