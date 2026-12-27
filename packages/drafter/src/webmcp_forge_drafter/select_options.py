@@ -45,8 +45,8 @@ _HEADING = re.compile(r"\s*\*\D+$|\W*(?:select|choose|בחרו?|בחר/י)\b\D*$
 _MONTH = (r"(?:(?:jan(?:uary)?|feb(?:ruary)?|mar(?:ch)?|apr(?:il)?|may|june?|july?|aug(?:ust)?|sept?(?:ember)?|oct(?:ober)?|"
           r"nov(?:ember)?|dec(?:ember)?)|"
           r"ב?(?:ינואר|פברואר|מרץ|אפריל|מאי|יוני|יולי|אוגוסט|ספטמבר|אוקטובר|נובמבר|דצמבר))")
-# options that change every day: 27/12, 27.12.2030, 21:00, Jan 4, 4 בינואר
-_DATE_OR_TIME = re.compile(rf"\d/\d|\d{{1,4}}[.-]\d{{1,2}}[.-]\d{{1,4}}|\d:\d\d|\b{_MONTH}\.? *\d|\d(?:st|nd|rd|th)? *{_MONTH}\b", re.IGNORECASE)
+# options that change every day: 27/12, 27.12, 27-12, 27.12.2030, 21:00, Jan 4, 4th of January, 4 בינואר (4.50 is a price)
+_DATE_OR_TIME = re.compile(rf"\d/\d|\b(?:\d{{1,2}}\.|\d\d-)(?:0[1-9]|1[0-2])\b|\d{{1,4}}[.-]\d{{1,2}}[.-]\d{{1,4}}|\d:\d\d|\b{_MONTH}\.? *\d|\d(?:st|nd|rd|th)?(?: of)? *{_MONTH}\b", re.IGNORECASE)
 _ANY_PLACEHOLDER = re.compile(r"\{\{\s*(\w+)\s*\}\}")
 
 Answer = TypeVar("Answer", bound=BaseModel)

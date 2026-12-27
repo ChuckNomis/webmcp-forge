@@ -64,7 +64,7 @@ def test_the_choice_as_an_input_is_clean(draft, before_send_map):  # noqa: F811
     (["5+1", "9+2"], {}, ["5+1", "9+2"]),
     (["5+1", "9+2"], {"enum": ["9+2"]}, ["9+2"]),       # the model's own choice of them
     (["Show 1/2/2030", "Show 2/2/2030"], {}, None),     # another list tomorrow
-    *(([text, "5+1"], {}, None) for text in ("at 21:00", "Show on 27/12", "Jan 4, 2030", "4th January", "4 בינואר", "2030-01-04")),
+    *(([text, "5+1"], {}, None) for text in ("at 21:00", "Show on 27/12", "Jan 4, 2030", "4th January", "4th of January", "Show 27.12", "27-12", "4 בינואר", "2030-01-04")),
     (["5 + 1 - 4.50", "Maybe 2", "2 marbles"], {}, ["5 + 1 - 4.50", "Maybe 2", "2 marbles"]),
 ])
 def test_an_input_that_chooses_an_option_gets_the_options(draft, before_send_map, labels, given, want):  # noqa: F811

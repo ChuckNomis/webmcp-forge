@@ -293,8 +293,9 @@ items (`get_show_history` next to `list_past_shows`): both stay. The model decid
   `get_show`, `read_upcoming_show_details` (10 of 14 words) in `list_events`, `read_past_show_details` (19 of 19) in
   `get_show_history`.
 - Only in `--flow units` (the default): `--flow single` has no merge step.
-- A DOM read with a hint needs a decision (#3): the merge answer drops it, or has a review note that names it and says what
-  more it reads. An answer with neither is sent back once (`merge_errors`); code never drops the tool itself.
+- An answer that keeps a DOM read with a hint is sent back once (`merge_errors`, #3). Code never drops the tool itself: when
+  the second answer still keeps it, both reads stay and a review note says so. The message does not offer to keep the read
+  with a note: in a test on a real site the model then kept every such read.
 - Limits: the hint counts shared values, it does not prove that one answer holds the other; the merge model
   decides. An answer is saved only up to 2000 characters, so data after the cut is never compared: ticketshop's
   `view_ticket_package_options` and `get_business_info` get no hint.
@@ -913,7 +914,7 @@ code: search_jobs_by_category_and_region: region enum set from the form's option
   fix runs more than once on the same draft, and on the second pass a real code note looks the same.
 - **A click on one of several options** (`choices` in the site map, #3). An input with no enum gets the texts of the
   options. Example: without the list an agent asked for the bundle `9 + 2 - ₪900`, and the page has `9 + 2 - ₪1,100`. No list is
-  added when a text holds a date or a time, because that list is old the next day, or when the input is also used in another
+  added when a text holds a date or a time, because that list is old the next day (a price such as `12.10` looks like a date, so it gets no list too), or when the input is also used in another
   step (a `navigate` URL). Of several recordings only the options that all of them have count (spaces and case are ignored). Good: the agent copies a real text.
   Bad: when the owner changes a price in the text, the tool needs a new draft (the loader then refuses the old text).
 - **Left alone:** a step with no link or an ambiguous one, fields with different option lists,

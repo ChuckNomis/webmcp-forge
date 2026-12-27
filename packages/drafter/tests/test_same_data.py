@@ -127,13 +127,12 @@ def test_the_merge_table_line_carries_the_hint():
     assert line.endswith("[same data: 6 of 6 values of its saved answer are in get_show's saved answer]")
 
 
-def test_the_merge_must_decide_about_a_dom_read_with_the_same_data():
+def test_the_merge_is_asked_once_to_drop_a_dom_read_with_the_same_data():
     tools, evidence = _tools()
     joined = _Joined(tools=tools, evidence=evidence, tool_unit={t["name"]: "u1" for t in tools})
     errors = lambda **edits: [e for e in merge_errors(MergeEdits(**edits), joined, _site_map()) if e.startswith("read_show: ")]
-    assert len(errors()) == 1 and "list_events's saved answer; drop it" in errors()[0]
+    assert len(errors()) == 1 and "list_events's saved answer; drop read_show" in errors()[0]
     assert errors(drop=[{"tool": "read_show", "reason": "same data", "kept": "list_events"}]) == []
-    assert errors(review_notes=["read_show also reads the door time."]) == []
 
 
 def test_a_dom_read_dropped_into_an_api_read_gives_it_pages_but_not_its_read_flow():
