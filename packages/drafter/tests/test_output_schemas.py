@@ -103,3 +103,19 @@ def test_the_picked_fields_give_the_output_schema():
     [out] = _fill(tool, requests=[_req("r1", "https://golden.test/api/shows", seen)])
     assert out["output_schema"] == {"type": ["array", "null"], "items": {
         "type": ["object", "null"], "properties": {"show_id": {"type": ["number", "null"]}}}}
+
+
+def test_a_read_that_returns_the_whole_answer_gets_a_note():
+    """#6: the reviewer sees each read tool with no picked fields, once."""
+    item = {"type": "object", "properties": {"id": {"type": "integer"}, "img": {"type": "string"}}}
+    picked = _api("get_room", "/api/room/{{id}}")
+    picked["action"]["output"] = {"fields": {"room_id": "id"}}
+    doc = {"manifest": {"tools": [picked, _api("get_hall", "/api/hall/{{id}}"), _api("get_day", "/api/day"),
+                                  _api("add_room", "/api/room", "POST")]}, "review_notes": ["kept"]}
+    site = _site_map(_req("r1", "https://golden.test/api/room/1", item), _req("r2", "https://golden.test/api/hall/1", item),
+                     _req("r3", "https://golden.test/api/day", {"type": "string"}),
+                     _req("r4", "https://golden.test/api/room", item, method="POST"))
+    fill_output_schemas(doc, site)
+    fill_output_schemas(doc, site)
+    kept, note = doc["review_notes"]
+    assert kept == "kept" and note.startswith("code: get_hall: returns the whole answer of the site")

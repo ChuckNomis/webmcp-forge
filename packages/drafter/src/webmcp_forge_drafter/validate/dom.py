@@ -291,18 +291,29 @@ def _first_click_page_errors(name: str, tool: dict[str, Any], site_map: dict[str
     selector, and where the scanner saw no control, form or field with it either: the element is not on that page.
     Chain-store site b30: input[data-cat="31"] (North on the outlet page) was offered on the repair-point page,
     whose North is input[data-cat="52"]."""
-    steps = [st for st in tool["action"].get("steps") or [] if st.get("op") != "extract"]
     # only a click that runs on the page as it loads: an open, fill or select before it may make its element
-    sel = steps[0].get("selector") if steps and steps[0].get("op") == "click" else None
-    if not sel:
+    if (step := first_step(tool)).get("op") != "click":
         return []
+    sel = step["selector"]
+    return [f"{name}: step click {sel} was never seen on {route} (the explorer worked on that page and "
+            "recorded other steps there); take that route out of available_on, or choose with a "
+            "select step on the field's own selector so one tool works on each page"
+            for route in unseen_routes(sel, tool, site_map)[0]]
 
+
+def first_step(tool: dict[str, Any]) -> dict[str, Any]:
+    """The first step of a dom_simulation that is not a read, or {}."""
+    return next((st for st in tool["action"].get("steps") or [] if st.get("op") != "extract"), {})
+
+
+def unseen_routes(sel: str, tool: dict[str, Any], site_map: dict[str, Any]) -> tuple[list[str], list[dict[str, Any]]]:
+    """(the literal routes of available_on where the explorer worked and nobody saw `sel`, the steps that recorded it)."""
     def same(other: str | None) -> bool:
         return bool(other) and (_same_element(sel, other) or _same_element(other, sel))
     recorded = [s for s in site_map.get("steps") or [] if same(s.get("css_selector"))]
     if not recorded:
-        return []
-    errors = []
+        return [], []
+    unseen = []
     for route in tool.get("available_on") or []:
         if "{" in route:
             continue
@@ -317,7 +328,5 @@ def _first_click_page_errors(name: str, tool: dict[str, Any], site_map: dict[str
                     scanned += [x.get("css_selector"), x.get("opener_css_selector"), *x.get("outer_opener_selectors", ())]
         seen = any(s.get("page_id") in ids for s in recorded) or any(same(x) for x in scanned)
         if ids and worked and not seen:
-            errors.append(f"{name}: step click {sel} was never seen on {route} (the explorer worked on that page and "
-                          "recorded other steps there); take that route out of available_on, or choose with a "
-                          "select step on the field's own selector so one tool works on each page")
-    return errors
+            unseen.append(route)
+    return unseen, recorded

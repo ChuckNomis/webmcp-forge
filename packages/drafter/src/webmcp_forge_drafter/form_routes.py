@@ -32,6 +32,12 @@ it listed that cover only native forms of that selector with every field (`full_
 not count, the loader never fills one). Code only takes routes away, never adds one. It is kept only when that error goes and no
 new error comes (the one-tool check), with a `code: ` review note.
 
+A `dom_simulation` tool whose first step was recorded, but on none of the pages it lists, gets the pages where it was
+recorded (#6). The explorer gives a design the page where its flow started: a flow that starts on `/`, opens a show
+and picks a quantity there gave `available_on: ["/"]` to a tool that starts with the quantity on `/show/{id}`. A page
+counts as wrong only when the explorer worked there and nobody saw the element (validate/dom.unseen_routes); a
+listed route that is a template, or one good route, leaves the tool as it is.
+
 It runs in `fix_draft` before the family routes, so two sibling pages with the same form
 (`/jobs/a/`, `/jobs/b/`) then become one family route there.
 """
@@ -50,6 +56,7 @@ from .family_routes import _one_tool_draft
 from .route_text import readable
 from .site_index import SiteIndex
 from .validate import CODE_NOTE, validate_scan_result
+from .validate.dom import first_step, unseen_routes
 
 Answer = TypeVar("Answer", bound=BaseModel)
 
@@ -83,6 +90,21 @@ def form_routes(tool: dict[str, Any], site_map: dict[str, Any],
             or len(routes) > MAX_ROUTES):
         return None
     return routes
+
+
+def recorded_routes(tool: dict[str, Any], site_map: dict[str, Any]) -> list[str] | None:
+    """#6: the pages where the first step of a DOM tool was recorded, when it is on no page the tool lists, or None."""
+    listed = tool.get("available_on")
+    if (tool.get("action") or {}).get("type") != "dom_simulation" or not listed:
+        return None
+    step = first_step(tool)
+    if step.get("op") not in ("click", "fill", "select"):
+        return None
+    unseen, recorded = unseen_routes(step["selector"], tool, site_map)
+    if unseen != listed:
+        return None
+    pages = {p["id"]: p["route_template"] for p in site_map["pages"]}
+    return list(dict.fromkeys(pages[s["page_id"]] for s in recorded if s.get("page_id") in pages)) or None
 
 
 NO_FIELD = "has no field"
@@ -124,7 +146,9 @@ def fix_form_routes(doc: dict[str, Any], site_map: dict[str, Any]) -> list[str]:
     notes: list[str] = []
     index = _form_pages(site_map)       # built once per call, not once per tool
     for tool in tools:
-        routes = form_routes(tool, site_map, index)
+        routes = moved = recorded_routes(tool, site_map)
+        if routes is None:
+            routes = form_routes(tool, site_map, index)
         if routes is None:
             notes += _narrow_to_full_forms(tool, doc, site_map, manifest)
             continue
@@ -138,7 +162,13 @@ def fix_form_routes(doc: dict[str, Any], site_map: dict[str, Any]) -> list[str]:
         candidate["manifest"]["tools"][0]["available_on"] = routes
         if not set(validate_scan_result(candidate, site_map, whole_draft=False)) <= errors:
             continue  # the routes would add an error: offered on every page, as the model wrote it
+        listed = tool.get("available_on") or []
         tool["available_on"] = routes
+        if moved:
+            notes.append(f"{CODE_NOTE}{tool['name']}: available_on {', '.join(readable(r) or r for r in routes)}, the "
+                         f"pages where its first step {first_step(tool)['selector']} was recorded (it had "
+                         f"{', '.join(readable(r) or r for r in listed)}, where nobody saw it)")
+            continue
         notes.append(f"{CODE_NOTE}{tool['name']}: available_on {', '.join(readable(r) or r for r in routes)}, the "
                      f"pages where its form {tool['action']['form_selector']} was seen (it had none, so it was "
                      "offered on pages without the form)")

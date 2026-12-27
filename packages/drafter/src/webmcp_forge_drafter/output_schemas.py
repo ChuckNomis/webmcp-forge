@@ -27,8 +27,8 @@ from typing import Any
 from webmcp_forge_schema.units import request_families
 
 from .id_sources import _KEY
-from .output_fields import picked_shape
-from .validate.api import answer_shapes
+from .output_fields import item_shapes, picked_shape
+from .validate.api import CODE_NOTE, answer_shapes
 
 # A long key with letters and digits looks like a session id or an API key, not a field name
 _TOKEN_LIKE = re.compile(r"(?=.*[A-Za-z])(?=.*\d).{16,}")
@@ -68,6 +68,10 @@ def fill_output_schemas(doc: dict[str, Any], site_map: dict[str, Any]) -> None:
         shapes: dict[str, dict[str, Any]] = {}
         output = tool["action"].get("output")
         for seen in answer_shapes(tool["action"]["request"], site_map, families):
+            if (not output and tool["action"]["request"]["method"] == "GET" and item_shapes(seen, {})
+                    and (note := f"{CODE_NOTE}{tool['name']}: returns the whole answer of the site (it has no output "
+                                 "fields); check that the agent needs all of it") not in doc.setdefault("review_notes", [])):
+                doc["review_notes"].append(note)     # #6
             if response := picked_shape(seen, output) if output else seen:   # #4: only the fields the tool returns
                 shape = loose(response)
                 shapes[json.dumps(shape, sort_keys=True)] = shape

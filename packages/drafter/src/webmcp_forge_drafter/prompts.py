@@ -170,7 +170,9 @@ API_RULES = """
   fields is a clear new name in snake_case, and the path from the item. Use only keys of the answer's
   inferred_schema, and prefer keys that are in its `required` (each item has them). Keep every id that another
   tool takes, and every status or count field (sold, stock, capacity), and use the new names in the
-  description. Leave out image files, internal codes and layout text. A write tool has no output.
+  description. Leave out image files, internal codes and layout text. When the answer is one list with page
+  numbers ({"items": [...], "page": 1, "total": 90}), from is the list, not a field that holds the whole list.
+  The tool returns plain text, so a new name never says html. A write tool has no output.
 - One request, one tool: two api_call tools with the same method and path and the same fixed query
   and body values are refused, also when their inputs differ. Paths that differ only in a part a page
   names (one content page, one event, one profile) are one tool with that part as an input, never one
@@ -489,7 +491,8 @@ to invent:
      it opens. Keep every selector exactly as recorded, even a long :nth-of-type
      path: the validator accepts a recorded step selector as it is, and refuses one you changed,
      shortened or guessed. A positional selector (:nth-of-type) counts only on the route where it
-     was recorded (keep the design's available_on; each route in it needs its own recording) and
+     was recorded (keep the design's available_on, but when you leave out the first step and the next one was
+     recorded on another page, write that page; each route in it needs its own recording) and
      only for the same kind of step (a recorded
      select or fill for a select or fill, a click for a click). A fixed click that only closes a
      cookie or consent banner is not part of the task (the banner may be gone next time): leave it

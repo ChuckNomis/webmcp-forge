@@ -206,3 +206,34 @@ def test_a_list_and_an_object_at_from_are_both_read():
         {"type": "object", "properties": {"show_id": {"type": "integer"}}},
         {"type": "array", "items": {"type": "object", "properties": {"code": {"type": "string"}}}}]}
     assert output_errors("X", {"type": "api_call", "output": output}, [shape], True) == []
+
+
+# ---- #6: a list with page numbers, and a new name that says html ----
+
+PAGED = {"type": "object", "properties": {"items": {"type": "array", "items": ITEM}, "page": {}, "total": {},
+                                          "hasMore": {}, "nextCursor": {}, "city": {"type": "string"},
+                                          "tags": {"type": "array", "items": {"type": "string"}}}}
+
+
+@pytest.mark.parametrize("extra", [{}, {"page": "page", "total": "total", "has_more": "hasMore"}])
+def test_a_whole_list_with_only_page_numbers_is_refused(extra):
+    [error] = _errors({"shows": "items", **extra}, None, shapes=(PAGED,))
+    assert error.startswith('X: output field shows (items) is a whole list') and '"from": "items"' in error
+
+
+def test_the_message_names_the_full_path_of_the_list():
+    [error] = _errors({"shows": "shows"}, "data")
+    assert '"from": "data.shows"' in error
+
+
+@pytest.mark.parametrize("fields", [
+    {"shows": "items", "city": "city"},                # another fact of the answer: `from` would lose it
+    {"shows": "items", "next_cursor": "nextCursor"},   # the next call needs it
+    {"tags": "tags"}, {"first_id": "items.0.id"}])
+def test_a_list_that_from_can_not_replace_is_good(fields):
+    assert _errors(fields, None, shapes=(PAGED,)) == []
+
+
+def test_a_new_name_never_says_html():
+    [error] = _errors({"title_html": "title"})
+    assert error == "X: output field title_html (title): the tool returns plain text, so leave html out of the new name"

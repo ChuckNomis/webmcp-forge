@@ -796,7 +796,15 @@ The validator (`output_errors` in `validate/output.py`) refuses an `output` when
 - a field is not in the saved shape, or its path goes through a list without an index. The saved shape keeps 40 keys
   for each object and 6 levels, so a field after that can not be picked: the message says so;
 - a new name or a key of a path looks like a secret (`api_key`, `password`). `SECRET_KEYS` is the loader's list, and a
-  test keeps the two the same. `next_token` (paging) and `sessions` are not secrets.
+  test keeps the two the same. `next_token` (paging) and `sessions` are not secrets;
+- a new name has the word `html` (#6): the loader returns plain text;
+- one field is a whole list of objects and the other fields are only page numbers and counts (#6). Example:
+  `{"shows": "items", "page": "page"}` keeps every field of each show, so the message says to use `"from": "items"`.
+  Good: a small answer with clear names. Bad: the tool no longer returns the total. A cursor for the next page, or
+  any other fact next to the list, makes the whole list good.
+
+A GET tool with no `output` is not refused. `fill_output_schemas` adds a `code: ` review note that the tool returns the
+whole answer (#6), when the saved answer has fields to pick.
 
 It reads the shape, not the sample, because a sample stops at 2000 characters. The rule about status fields (#613) reads
 the new names: `tickets_sold` must be in the description, and an `output` that drops every such field is refused. It
@@ -806,7 +814,7 @@ At least one such field must stay, not all: which ones are useful is a rule of t
 Limit: two inputs of one tool can have the same picked fields. The replay compares the whole answers then
 (`explorer/README.md`).
 
-Tests: `tests/test_output_fields.py`, `tests/test_status_fields.py`.
+Tests: `tests/test_output_fields.py`, `tests/test_status_fields.py`, `tests/test_output_schemas.py` (the note).
 
 ## The shape of an answer: written by code (#678)
 
@@ -1182,6 +1190,23 @@ note:          code: send_contact_inquiry: available_on /צור-קשר/ only, th
   does not count, the loader never fills one). It only takes routes away, never adds one, and a template route
   whose forms are all full stays. It keeps the change only when the "has no field" error goes and no new
   error comes (the one-tool check). Tests: `tests/test_read_only_proof.py`.
+
+A `dom_simulation` tool that lists only wrong pages gets the pages where its first step was recorded (#6). Example: a
+flow starts on `/`, opens a show and chooses a quantity on `/show/{id}`. The explorer gives the design the page where the
+flow started, so the model wrote a tool that starts with the quantity list and is offered on `/`:
+
+```text
+model writes:  prepare_ticket_purchase: available_on ["/"]
+code writes:   available_on: ["/show/{id}"]
+note:          code: prepare_ticket_purchase: available_on /show/{id}, the pages where its first step
+               form select.quantity was recorded (it had /, where nobody saw it)
+```
+
+- `recorded_routes` looks at the first step that is not an `extract`, when it is a click, fill or select.
+- A page is wrong only when the explorer worked there and neither the explorer nor the scanner saw the element
+  (`validate/dom.unseen_routes`, also used by the rule for a first click). One good route or a template route in the
+  list leaves the tool as it is. The change must add no error, as above.
+- Good: the tool is offered where it works. Bad: a tool with one good and one wrong page keeps both.
 
 ## An API tool that reads nothing from the page is offered everywhere (#325)
 
@@ -4314,7 +4339,7 @@ code: checklist (shop): no tool get_product (read one product's details); make i
 | `validate/` | The anti-hallucination checks above, one file for each subject (see "Where each rule is"), and the proof that a DOM tool's steps hold on every page of a family route (`validate/families.py`, `_dom_family_errors`, #262; `family_routes.py` uses the same helpers) |
 | `select_options.py` | Sets a select input's `enum` from the form field it fills, before the check; its review notes start with `code: ` and count for no rule (see "Select options are filled by code") |
 | `route_text.py` | Shows paths decoded to the model (`readable`) and spells the paths it wrote the site map's way, before the check (`fix_routes`; see "Readable paths, spelled back by code") |
-| `form_routes.py` | Fills `available_on` of a `declarative_form` tool that has none with the routes of the pages where its form was seen (#442): only an id `form_selector`, only literal routes, not for a form on more than half the pages or on more than 10 routes, and only when it adds no validator error; and takes out of `available_on` each listed route whose form lacks a field the tool fills, when the validator says so (`full_form_routes`); a `code: ` note per change |
+| `form_routes.py` | Moves a DOM tool to the pages where its first step was recorded when it lists only wrong ones (#6). Fills `available_on` of a `declarative_form` tool that has none with the routes of the pages where its form was seen (#442): only an id `form_selector`, only literal routes, not for a form on more than half the pages or on more than 10 routes, and only when it adds no validator error; and takes out of `available_on` each listed route whose form lacks a field the tool fills, when the validator says so (`full_form_routes`); a `code: ` note per change |
 | `read_post_paths.py` | A POST tool whose templated path fits exactly one path of `read_posts` gets that path, loses the inputs only the path used and needs no approval, only when that adds no validator error; a `code: ` note per change |
 | `api_routes.py` | Removes `available_on` from an `api_call` tool whose request reads nothing from the page (no `csrf`, no `auth`), so it is offered on every page (#325), only when it adds no validator error; a `code: ` note per change |
 | `choice_reads.py` | A no-input read that clicks each radio of one choice group (a region filter) gets that choice as its input: one `select` step and the reads, the enum the options the explorer clicked on that page (else only the tool's clicks), kept only when the one-tool check finds no error (`fix_choice_reads`; see "A read that clicks each choice gets the choice as input") |

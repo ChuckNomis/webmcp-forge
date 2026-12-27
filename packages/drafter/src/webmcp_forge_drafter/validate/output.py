@@ -32,6 +32,26 @@ def _through_a_list(items: list[dict[str, Any]], path: str) -> bool:
                for branch in branches(shape_at(item, ".".join(keys[:i]))))
 
 
+# #6: the words of page numbers and counts. Not "next" or "cursor": the next call needs that value.
+_PAGE_NUMBER_WORDS = {"page", "pages", "limit", "per", "size", "offset", "total", "count", "number", "current", "last",
+                      "items", "results", "has", "is", "more"}
+
+
+def _whole_list_errors(name: str, output: dict[str, Any], items: list[dict[str, Any]]) -> list[str]:
+    """#6: {"shows": "items", "page": "page"} keeps every field of each show; `from` can pick them."""
+    lists = [(new, path) for new, path in output["fields"].items()
+             if any("properties" in b for i in items for s in branches(shape_at(i, path)) for b in branches(s.get("items")))]
+    if len(lists) != 1:
+        return []
+    [(new, path)] = lists
+    if any(set(_key_words(p.rsplit(".", 1)[-1])) - _PAGE_NUMBER_WORDS for p in output["fields"].values() if p != path):
+        return []
+    source = f"{output['from']}.{path}" if "from" in output else path
+    return [f"{name}: output field {new} ({path}) is a whole list, so each item keeps all its fields and the site's "
+            f'names: use "from": "{source}" and pick the fields of one item (leave the page numbers out, and say in '
+            "the description that an empty list means there are no more pages)"]
+
+
 def output_errors(name: str, action: dict[str, Any], shapes: list[dict[str, Any]], is_read: bool) -> list[str]:
     """`shapes`: the recorded shapes of this call's 2xx answers; a field must be in one of them."""
     output = action.get("output")
@@ -55,6 +75,8 @@ def output_errors(name: str, action: dict[str, Any], shapes: list[dict[str, Any]
         where = f"{name}: output field {new} ({path})"
         if any(_is_secret(k) for k in (new, *path.split("."))):
             errors.append(f"{where} looks like a secret: leave it out")
+        elif "html" in new.split("_"):
+            errors.append(f"{where}: the tool returns plain text, so leave html out of the new name")
         elif any(shape_at(i, path) is not None for i in items):
             continue
         elif _through_a_list(items, path):
@@ -62,4 +84,4 @@ def output_errors(name: str, action: dict[str, Any], shapes: list[dict[str, Any]
         else:
             why = "; the saved shape keeps 40 keys and 6 levels, so a field after that can not be picked" if short else ""
             errors.append(f"{where} is not in the saved answer: use a key of its inferred_schema{why}")
-    return errors
+    return errors + _whole_list_errors(name, output, items)
