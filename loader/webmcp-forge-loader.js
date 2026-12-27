@@ -641,7 +641,7 @@
 
   const NOT_READ = new Set(["head", "script", "style", "noscript", "template", "svg", "nav", "header", "footer"]);
   const PAGE_PARTS = new Set(["nav", "header", "footer"]);
-  const TAG_HERE = /<!--|<\/?[a-z](?:[^<>"']|"[^"]*"|'[^']*')*>/iy;
+  const TAG_HERE = /<!--|<(?:\/?[a-z]|!doctype|\?xml)(?:[^<>"']|"[^"]*"|'[^']*')*>/iy;
   const ENTITIES = { amp: "&", lt: "<", gt: ">", quot: '"', "#39": "'", apos: "'", nbsp: " " };
   function pageText(html, fragment = false) {
     const lower = html.toLowerCase();

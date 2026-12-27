@@ -95,6 +95,7 @@ def test_a_post_never_becomes_a_failure(loader_page):
     ("<header>Sold out</header><footer>Doors at 20:00</footer>", "Sold out Doors at 20:00"),   # a field is no page
     ('<a title="a > b" href="/x">Tickets</a>', "Tickets"),
     ("<style>p {}</style><p>Hi</p>", "Hi"),
+    ('<?xml version="1.0"?><!doctype html><html><body>Hello</body></html>', "Hello"),
     ("<\u200bp>Hi</p>", "Hi"),                                          # a tag split by a hidden character
     ("<p>Bearer&nbsp;abc12345678</p>", "Bearer [secret]"),               # a secret that the markup hid
 ])

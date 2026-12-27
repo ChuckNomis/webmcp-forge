@@ -56,8 +56,8 @@
   const NOT_READ = new Set(["head", "script", "style", "noscript", "template", "svg", "nav", "header", "footer"]);
   // In a picked field (`fragment`, #4) these are the item's own text, not the menu of a page
   const PAGE_PARTS = new Set(["nav", "header", "footer"]);
-  // A whole tag (a ">" inside quotes does not end it) or the start of a comment, at one place of the text
-  const TAG_HERE = /<!--|<\/?[a-z](?:[^<>"']|"[^"]*"|'[^']*')*>/iy;
+  // A whole tag or declaration (a ">" inside quotes does not end it) or the start of a comment, at one place of the text
+  const TAG_HERE = /<!--|<(?:\/?[a-z]|!doctype|\?xml)(?:[^<>"']|"[^"]*"|'[^']*')*>/iy;
   const ENTITIES = { amp: "&", lt: "<", gt: ">", quot: '"', "#39": "'", apos: "'", nbsp: " " };
   // `fragment`: a "<" that starts no tag ("3 < 5") stays, as in a browser.
   function pageText(html, fragment = false) {

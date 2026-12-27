@@ -329,7 +329,7 @@ masked data. The whole answer is also cleaned and scrubbed again at the end, as 
 | The value, or an object on its path, is `null` | `null`: not missing |
 | The list is empty | `[]` |
 | `from` finds `null` | `data: null` |
-| No item has any of the fields, or `from` finds nothing, a text or a number | `ok: false`, "the answer of the site does not have the fields of this tool: the site may have changed", and all names in `missing_fields`. A tool that writes keeps `ok: true` (a write that was done must not be sent again) |
+| No item has any of the fields, or `from` finds nothing, a text or a number | `ok: false`, "the answer of the site does not have the fields of this tool: the site may have changed", and all names in `missing_fields`. This is only for a `GET` that does not ask the person first. Any other tool, also a `POST` that the owner lists in `read_posts`, keeps `ok: true` with `data: null` or empty items (a write that was done must not be sent again) |
 | An item that is not an object | `{}` |
 | An error answer, a web page, or an answer that was cut (over 100,000 characters) | As without `output` |
 
