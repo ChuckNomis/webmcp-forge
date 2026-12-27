@@ -269,10 +269,11 @@ items (`get_show_history` next to `list_past_shows`): both stay. The model decid
   fields count: data that it drops can not replace another read. A DOM read (only `extract` and `wait_for` steps) has the words of the texts the
   explorer read in the steps its evidence cites (`step_ids`).
 - A read gets a hint for the api_call read that holds the most of its values (or words), the first one in the draft
-  on a tie, when that is at least 60% of them and at least 3, and only a read that can take its place: for an
+  on a tie, when that is at least 60% of them (50% for a DOM read: a page adds words of its own, such as "doors") and at least 3, and only a read that can take its place: for an
   api_call read, one with as many values or more and no more required inputs (so `get_show` never points to the
   smaller `get_show_seat_price`, and the list `list_events` never to `get_show`, which needs an id); for a DOM
-  read, one with at most one required input (the id of the page it reads).
+  read, one with no required input, or with one (the id of the page it reads) when each of its `available_on` routes has
+  an id. So a read of the list on `/` points to `list_events`, never to `get_show` (#3).
 - When the merge drops a DOM read into a tool that is not a `dom_simulation`, code adds only its `page_ids` to the
   kept tool, not its `flow_ids` and `step_ids`: the validator refuses an api_call that cites a flow that only reads.
   The `skipped` entry of the drop names the flow (`flow fl3 ... (u40, tool read_upcoming_show_details)`), so the
@@ -301,14 +302,15 @@ items (`get_show_history` next to `list_past_shows`): both stay. The model decid
 Now code compares them too (`same_form_tools`): the merge table says `[same form: fills the same fields as X]`, and a merge
 answer that keeps both is sent back once (`merge_errors`). Still both after that: a review note says so.
 
-- One pair: both are `dom_simulation` tools with two fields or more, cite the same forms, have the same approval,
+- One pair: both are `dom_simulation` tools with two fields or more, cite the same forms, the tool that stays asks for approval when the other one does, they have
   the same fixed values, and the same steps in the same order after the last field. So "fill" and "fill and send" stay two tools.
 - At most one field may have two spellings that code cannot compare (`form:has(#guest) select` and `form select.count`),
   and only when both steps use an input with the same name. Two fields of the site map are always two fields.
 - The tool with more steps stays (it also chooses the bundle), then the one that cites more recorded steps. Its extra
   steps may not touch a field of the form: a click on `#subscribe` is another choice, so both tools stay.
 - The tool that stays takes each listed value of the other one, and requires no input that the other one leaves optional
-  or does not have (a flow's tool that first opens `/shows/{{show_id}}` does not replace one that fills the open page).
+  or does not have, except a choice it clicks on the same page (`bundle`: an order tool replaces a tool that only fills
+  the name and phone, #3) (a flow's tool that first opens `/shows/{{show_id}}` does not replace one that fills the open page).
   Lengths and patterns are not compared: two answers of the model give one field different limits.
 - Two tools that cite two different flows are never one pair. The tool from the form's unit often cites no flow: that is
   a pair. The tool that stays then has the other one's flow, so it never takes the tools of two different flows.
@@ -886,6 +888,8 @@ code: search_jobs_by_category_and_region: region enum set from the form's option
   that are not options: if it has fewer values than the field has options, the model chose some,
   so only the bad values go (none left: every option); otherwise it gets every option. `type`
   becomes `string` when it was missing.
+- **The empty choice.** A first option `0` whose label is a heading (`*Tickets*`, `- choose -`) is no option: a quantity of
+  `0` prepares nothing (#3). `0` with the label `0` or `No children` stays.
 - **Description.** When the field has `option_labels`, the description maps each value to its
   label (`Values (what the page shows): all_locations = כל האיזורים; ...`): written when the
   description was empty or code removed bad values (the model most likely miscopied them there
@@ -1770,6 +1774,8 @@ log in themselves:
   `go_to_login` (or `go_to_signup`) tool with one `navigate` step to the page's route, not consequential, no
   inputs, with that page as its evidence. The validator already accepts such a tool, and the loader opens the
   page: a `navigate` to another page works only as the tool's one step.
+- **A form with a way without an account** (a waitlist with "new" and "I have an account") is not a log-in form: the
+  prompt asks for its tool with only the fields of that way, and puts only the log-in fields in `skipped` (#3).
 - **Code moves such a tool to `skipped`** (`account_skips._login_refusal`, part of the #352 rule above, so
   `fix_answer_account_skips` moves it and the validator refuses it with the same text). A log-in or sign-up
   form (`login_forms`) is a site-map form with `kind_hint: "login"` (the scanner also gives a sign-up form this

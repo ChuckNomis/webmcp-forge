@@ -316,7 +316,8 @@ async def plan(state: ExplorerState, deps: Deps) -> dict:
     if deps.rules or deps.never_send:
         parts += ["", "Rules from the person running this scan (plan no task that breaks them; a purchase task "
                   "that only prepares and stops before an order, a log-in or a payment does not break a rule "
-                  "against buying, unless the rule forbids starting an order):",
+                  "against buying, unless the rule forbids starting an order; a task that only fills a form and stops "
+                  "before Send does not break a rule against sending it):",
                   *[f"- {r}" for r in deps.rules],
                   *([f"- never send anything to: {', '.join(deps.never_send)}"] if deps.never_send else [])]
     messages = [SystemMessage(PLAN_PROMPT), HumanMessage("\n".join(parts))]

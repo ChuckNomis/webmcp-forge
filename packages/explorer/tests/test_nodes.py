@@ -651,6 +651,7 @@ def test_a_rule_against_buying_keeps_the_purchase_task_up_to_payment(tmp_path):
     run_async(plan(_state(), deps))
     system, text = deps.llm.calls[0][0].content, deps.llm.calls[0][1].content
     assert "does not break a rule against buying, unless the rule forbids starting an order" in text
+    assert "only fills a form and stops before Send does not break a rule against sending it" in text
     assert "a rule that forbids starting an order or opening the checkout does" in system
     assert "never a step that creates an order or a booking, logs in or pays" in system
     assert "not sold out" in system

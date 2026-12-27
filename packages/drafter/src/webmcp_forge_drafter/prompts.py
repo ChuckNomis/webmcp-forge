@@ -469,6 +469,9 @@ AUTH_RULES = """
   person logs in on the page themselves. Make one
   tool that takes them there: `go_to_login` (or `go_to_signup`), a dom_simulation with one navigate step to
   the page's route from list_pages, consequential: false, no inputs; its evidence is that page.
+- A form for something else (a waitlist, an order) that offers a log-in or a way without an account ("new", "guest",
+  "no account") is not a log-in form: make its tool, choose the way without an account, fill only the fields of that
+  way, and stop before Send. Put only its log-in fields in `skipped`.
 """
 
 SECTIONS = {"api": API_RULES, "forms": FORM_RULES, "dom": DOM_RULES, "shop": SHOP_RULES, "auth": AUTH_RULES}

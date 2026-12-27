@@ -1272,6 +1272,15 @@ agent: propose_tool(name="prepare_job_application", type="dom_simulation", conse
        -> accepted
 ```
 
+The same stop is for two more kinds of form (#3):
+
+- **The waitlist of a sold-out item.** The plan call is told that a task which only fills a form does not break a
+  rule against sending it. Before, `--rule "Never send a waitlist form"` removed the whole task in some runs.
+- **An order that asks who orders.** The bundle (or quantity), the name, the phone and the email are one flow and one
+  tool. Places that the visitor decides later (a show for each place of a bundle) are left empty.
+
+These two are prompt rules only: code does not check them.
+
 Code holds it: `end_flow` refuses the outcome when the flow sent a write (a recorded write request,
 or any write the guard let through and counted, a native form POST included) or filled nothing,
 `check_tool_design` asks for `consequential: true`, `same_as` refuses to reuse a tool that is not

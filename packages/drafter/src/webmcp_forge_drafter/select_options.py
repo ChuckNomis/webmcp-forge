@@ -13,6 +13,8 @@ So before the draft is validated, code copies a select input's `enum` from the f
 - declarative_form: only an enum the model already wrote is cleaned the same way. No enum is
   added, since a form's list of names can be a catalog that should stay a plain string.
 
+A first option `0` whose label is a heading ("*Tickets*", "- choose -") is the empty choice, so it is no option (#3).
+
 Left alone: a link that is missing or ambiguous, options the page loads after another field
 (`loaded_by_page`), an input also used elsewhere in the action, a list given as `const` or
 `oneOf`/`anyOf`, and an input whose other keywords refuse a value code would write (`type: integer`,
@@ -31,6 +33,8 @@ from pydantic import BaseModel
 from .site_index import link_field
 from .validate import CODE_NOTE, _OPS_FOR_KIND, _WHOLE_PLACEHOLDER, _allowed_choices, _SelectorIndex, _walk_recorded
 
+# A label that asks for a choice ("*כמות כרטיסים*", "- choose -"), not one that names a value ("No children").
+_HEADING = re.compile(r"\W|(?:select|choose|pick|בחר)", re.IGNORECASE)
 _ANY_PLACEHOLDER = re.compile(r"\{\{\s*(\w+)\s*\}\}")
 
 Answer = TypeVar("Answer", bound=BaseModel)
@@ -52,6 +56,8 @@ def _fixed_options(fields: list[dict[str, Any]]) -> tuple[list[str], list[str] |
     options = list(fields[0]["options"])
     labels = next((list(f["option_labels"]) for f in fields
                    if len(f.get("option_labels") or []) == len(options)), None)
+    if labels and len(options) > 1 and options[0] == "0" and _HEADING.match(labels[0]):  # the empty choice of a quantity
+        return options[1:], labels[1:]
     return options, labels
 
 

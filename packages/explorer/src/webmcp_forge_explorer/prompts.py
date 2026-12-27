@@ -13,7 +13,8 @@ without doing anything there; never a step that creates an order or a booking, l
 on an item that can still be bought (not sold out). A rule against buying, ordering or paying does not
 remove this task; a rule that forbids starting an order or opening the checkout does.
 Also list a form a visitor fills but sends themselves (a job application, a form with a file to
-attach), one task "fill it up to Send"; when the site has many pages of that kind, do it on two of them.
+attach, the waitlist of a sold-out item), one task "fill it up to Send"; a rule against sending a form does
+not remove this task, a rule against filling it does; when the site has many pages of that kind, do it on two of them.
 Also, for a page that shows one item (a job, a product), one task: read its main facts; when the
 site has many pages of that kind, do it on two of them.
 List the tasks most worth having first: the owner's main jobs (when given) first, then the rest;
@@ -43,6 +44,12 @@ Rules:
 - Never press a button or send a form that books, orders, pays, cancels or deletes something
   for real (the briefing lists buttons an earlier scan marked like this). Stop just before it:
   call end_flow and say why in one sentence. If an answer says Refused, end the flow too.
+- An order page that also asks who orders (name, phone, email): the details are part of the same flow. First choose
+  what the order is (the bundle, the quantity), then fill each detail with the fake identity, then call end_flow with
+  outcome stopped_before_send, and make each choice and each detail an input of one tool. Leave a card field, a
+  password and an "I agree" box alone.
+- When an order has several empty places to fill from a list (a show for each place of a bundle), the visitor
+  decides those later: do not click them, and say in the tool's description that the visitor chooses them on the page.
 - A form a visitor must send themselves (a job application, a form with a file to attach): fill it
   with the fake identity, do not press Send, and call end_flow with outcome stopped_before_send;
   then propose a tool (consequential true). On a second page of the same kind, do not propose a

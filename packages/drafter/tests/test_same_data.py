@@ -106,6 +106,18 @@ def test_a_dom_read_that_also_reads_attributes_gets_no_hint():
     assert "read_show" not in same_data_hints(tools, evidence, _site_map())
 
 
+def test_a_list_read_off_the_home_page_points_to_the_list_not_to_a_read_that_needs_an_id():
+    """#3: the home page has no show id, so get_show can not take the place of a tool that reads its list."""
+    tools, evidence = _tools()
+    tools[-1]["available_on"] = ["/shows/{id}"]
+    sm = _site_map()
+    sm["steps"][1]["value"] = "10/02/2040 09:45 morning Ticketshop Nurit doors"
+    assert "in get_show's" in same_data_hints(tools, evidence, sm)["read_show"]
+    tools[-1]["available_on"] = ["/"]
+    hint = same_data_hints(tools, evidence, sm)["read_show"]
+    assert hint == "same data: 7 of 13 words it read are in list_events's saved answer"
+
+
 def test_the_merge_table_line_carries_the_hint():
     tools, evidence = _tools()
     joined = _Joined(tools=tools, evidence=evidence, tool_unit={t["name"]: "u1" for t in tools})
@@ -276,7 +288,7 @@ def test_form_tools_that_differ_are_two_tools():
         [FROM_FLOW[0], ("fill", "#city"), *FROM_FLOW[2:]],                   # two fields that code can not match
     ):
         assert _same_form(form, _waitlist("b", *other)) == {}, other
-    assert _same_form(form, _waitlist("b", *FROM_FLOW, consequential=False)) == {}
+    assert _same_form(form, _waitlist("b", ("click", "div.x"), *FROM_FLOW, consequential=False)) == {}  # it would not ask
     # after the last field the order counts, and what an extract reads
     send, extract = [("click", "#show"), ("click", "#send")], _waitlist("b", *FROM_FLOW, ("extract", "#result"))
     assert _same_form(_waitlist("a", *FROM_FORM, *send), _waitlist("b", *FROM_FLOW, *send))
@@ -328,6 +340,14 @@ def test_the_tool_that_stays_needs_no_input_that_the_other_one_does_not_have():
     fixed = _waitlist("b", *FROM_FLOW)
     fixed[0]["action"]["steps"].insert(0, {"op": "navigate", "url": "/shows"})
     assert _same_form(form, fixed) == {"a": "b"}
+
+
+def test_a_tool_for_the_whole_order_takes_the_tool_that_only_fills_its_details():
+    """#3: one tool chose the bundle and one filled the name; an agent called only the second one."""
+    details = _waitlist("fill_details", *FROM_FORM, consequential=False)
+    order = _waitlist("prepare_order", ("click", "div.bundles > span"), *FROM_FLOW, required=["bundle"], bundle={"enum": ["5 + 1", "9 + 2"]})
+    order[0]["action"]["steps"][0]["value"] = "{{bundle}}"
+    assert _same_form(details, order) == {"fill_details": "prepare_order"}
 
 
 def test_three_equal_tools_go_into_one():
