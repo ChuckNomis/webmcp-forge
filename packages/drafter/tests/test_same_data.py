@@ -96,7 +96,7 @@ def test_numbers_and_one_character_values_count_also_in_a_cut_answer():
 def test_a_dom_read_compares_its_words_also_with_a_cut_answer():
     tools, evidence = _tools()
     hint = same_data_hints(tools, evidence, _site_map())["read_show"]
-    assert hint == "same data: 7 of 10 words it read are in list_events's saved answer"
+    assert hint == "same data: 7 of 10 words it read are in list_events's saved answer; not in it: 09, 45"
 
 
 def test_a_dom_read_that_also_reads_attributes_gets_no_hint():
@@ -117,7 +117,7 @@ def test_a_list_read_off_the_home_page_points_to_the_list_not_to_a_read_that_nee
     assert "in list_events's" in same_data_hints(tools, evidence, sm)["read_show"]
     tools[-1]["available_on"] = ["/"]
     hint = same_data_hints(tools, evidence, sm)["read_show"]
-    assert hint == "same data: 7 of 13 words it read are in list_events's saved answer"
+    assert hint == "same data: 7 of 13 words it read are in list_events's saved answer; not in it: 09, 45"
 
 
 def test_the_merge_table_line_carries_the_hint():
@@ -129,10 +129,15 @@ def test_the_merge_table_line_carries_the_hint():
 
 def test_the_merge_is_asked_once_to_drop_a_dom_read_with_the_same_data():
     tools, evidence = _tools()
+    site_map = _site_map()
+    site_map["steps"][1]["value"] = "10/02/2040 | doors"
     joined = _Joined(tools=tools, evidence=evidence, tool_unit={t["name"]: "u1" for t in tools})
-    errors = lambda **edits: [e for e in merge_errors(MergeEdits(**edits), joined, _site_map()) if e.startswith("read_show: ")]
+    errors = lambda **edits: [e for e in merge_errors(MergeEdits(**edits), joined, site_map) if e.startswith("read_show: ")]
     assert len(errors()) == 1 and "list_events's saved answer; drop read_show" in errors()[0]
     assert errors(drop=[{"tool": "read_show", "reason": "same data", "kept": "list_events"}]) == []
+    site_map["steps"][1]["value"] = "10/02/2040 | doors 09:45"  # a time the answer does not have: the model decides
+    assert errors() == []
+    assert same_data_hints(tools, evidence, site_map)["read_show"].endswith("list_events's saved answer; not in it: 09, 45")
 
 
 def test_a_dom_read_dropped_into_an_api_read_gives_it_pages_but_not_its_read_flow():

@@ -40,7 +40,7 @@ from .scope_skips import scope_task_skips
 from .family_routes import collapse_family_routes
 from .leftovers import _strictness, join_duplicate, settle_leftovers
 from .models import DraftResult, MergeEdits, ScanResult, SiteSummary, UnitResult
-from .same_data import is_dom_read, same_data_hints, same_form_tools
+from .same_data import MORE, is_dom_read, same_data_hints, same_form_tools
 from .prompts import CORE_RULES, MERGE_PROMPT, UNDERSTAND_PROMPT, jobs_section, main_jobs, unit_prompt, unit_sections
 from .route_text import fix_routes, readable
 from .job_checklist import refresh_checklist_notes
@@ -482,11 +482,11 @@ def merge_errors(edits: MergeEdits, joined: _Joined, site_map: dict[str, Any]) -
     errors += [f"{name} and {kept} fill the same fields of the same form; drop {name}, kept {kept}"
                for name, kept in same_form_tools([t for t in joined.tools if t["name"] not in dropped], evidence, site_map).items()]
     # #3: a silent answer kept a second list of shows. Asked once; a hint is no proof, so code never drops it. The message
-    # offers no way to keep it: with one (a review note) the model kept every such read.
+    # offers no way to keep it: with one (a review note) the model kept every such read. Not asked for a read with numbers of its own.
     stay = [t for t in joined.tools if t["name"] not in dropped]
     hints = same_data_hints(stay, joined.evidence, site_map) if site_map.get("requests") else {}
     errors += [f"{t['name']}: {hints[t['name']]}; drop {t['name']} (the page read), kept that tool" for t in stay
-               if t["name"] in hints and is_dom_read(t)]
+               if t["name"] in hints and is_dom_read(t) and MORE not in hints[t["name"]]]
     errors += [f"rename {r.tool}: no tool has this name; use the tool name after 'tool', not the unit id"
                for r in edits.rename if r.tool not in names]
     errors += [f"rename {r.tool}: this answer also drops it" for r in edits.rename

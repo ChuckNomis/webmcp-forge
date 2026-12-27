@@ -34,6 +34,7 @@ from .validate.forms import _WHOLE_PLACEHOLDER, _choice_values
 _SHARE = 0.6
 _DOM_SHARE = 0.5  # a page adds words of its own ("doors", "last tickets"), and a long answer is saved cut
 _MIN_SHARED = 3
+MORE = "; not in it: "  # the numbers (a time, a price) only the DOM read has: no request to drop it
 _READ_OPS = {"extract", "wait_for"}
 # _cut_leaves reads only strings from an answer cut at 2000 characters: every whole number outside them
 # (an object value or a list item; the last one may be cut, so it must end before , } or ]).
@@ -114,6 +115,8 @@ def same_data_hints(tools: list[dict[str, Any]], evidence: dict[str, Any], site_
         shared, other = best
         if shared >= _MIN_SHARED and shared >= (_SHARE if name in values else _DOM_SHARE) * len(mine):
             hints[name] = f"same data: {shared} of {len(mine)} {what} in {other}'s saved answer"
+            more = sorted(w for w in mine - theirs[other] if w.isdigit()) if name not in values else []
+            hints[name] += MORE + ", ".join(more) if more else ""
     return hints
 
 

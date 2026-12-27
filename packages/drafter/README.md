@@ -296,6 +296,9 @@ items (`get_show_history` next to `list_past_shows`): both stay. The model decid
 - An answer that keeps a DOM read with a hint is sent back once (`merge_errors`, #3). Code never drops the tool itself: when
   the second answer still keeps it, both reads stay and a review note says so. The message does not offer to keep the read
   with a note: in a test on a real site the model then kept every such read.
+- A DOM read with numbers that the API answer does not have is not sent back. Example: the page also shows the check-in time
+  `15:00`. The hint then ends with `; not in it: 00, 15`, and the merge model decides. Only numbers of two or more digits count: other
+  words are most often labels ("doors", "phone"), so a read whose only extra data is text is still sent back once.
 - Limits: the hint counts shared values, it does not prove that one answer holds the other; the merge model
   decides. An answer is saved only up to 2000 characters, so data after the cut is never compared: ticketshop's
   `view_ticket_package_options` and `get_business_info` get no hint.
