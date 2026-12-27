@@ -305,8 +305,8 @@ answer that keeps both is sent back once (`merge_errors`). Still both after that
 - One pair: both are `dom_simulation` tools with two fields or more, cite the same forms, the tool that stays asks for approval when the other one does, they have
   the same fixed values, and the same steps in the same order after the last field. So "fill" and "fill and send" stay two tools.
 - At most one field may have two spellings that code cannot compare (`form:has(#guest) select` and `form select.count`),
-  and only when both steps use an input with the same name (`quantity` and `ticket_quantity` count as the same). A `select` that
-  sets a radio group to the value of its own button is the same step as a click on that button. Two fields of the site map are always two fields.
+  and only when both steps use an input with the same name (`quantity` and `ticket_quantity` count as the same when the form has only one list). A `select` that
+  sets a radio group to the value of its own button (the same value in all the cited forms) is the same step as a click on that button. Two fields of the site map are always two fields.
 - The tool with more steps stays (it also chooses the bundle), then the one that cites more recorded steps. Its extra
   steps may not touch a field of the form: a click on `#subscribe` is another choice, so both tools stay.
 - The tool that stays takes each listed value of the other one, and requires no input that the other one leaves optional

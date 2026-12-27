@@ -357,11 +357,16 @@ def test_a_tool_for_the_whole_order_takes_the_tool_that_only_fills_its_details()
 def test_two_ways_to_press_one_radio_button_are_one_step():
     """#3: the form's tool sets the group to \"0\", the flow's tool clicks that button; both waitlist tools stayed."""
     site = {"forms": [{"id": "f3", "fields": [{"css_selector": "#guest", "type": "radio", "options": ["0", "1"]},
-                                              *({"css_selector": s} for s in ("#name", "#email", "form:has(#guest) select"))]}]}
+                                              *({"css_selector": s} for s in ("#name", "#email")),
+                                              {"css_selector": "form:has(#guest) select", "type": "select", "options": ["1", "2"]}]}]}
     flow = _waitlist("b", *FROM_FLOW[:-1], ("select", "form select.count", "{{ticket_count}}"), step_ids=["s1"])
     for value, found in (("0", {"a": "b"}), ("1", {})):
         form = _waitlist("a", ("select", "#guest", value), *FROM_FORM[1:])
         assert same_form_tools([form[0], flow[0]], {"a": form[1], "b": flow[1]}, site) == found, value
+    form, evidence = _waitlist("a", ("select", "#guest", "0"), *FROM_FORM[1:]), {"a": form[1], "b": flow[1]}
+    for extra in ({"id": "f3", "fields": [{"css_selector": "#children", "type": "select", "options": ["0"]}]},   # which list is ticket_count?
+                  {"id": "f3", "fields": [{"css_selector": "#guest", "type": "radio", "options": ["1", "0"]}]}):  # another value there
+        assert same_form_tools([form[0], flow[0]], evidence, {"forms": [*site["forms"], extra]}) == {}
 
 
 def test_three_equal_tools_go_into_one():

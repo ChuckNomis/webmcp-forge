@@ -1702,7 +1702,7 @@ on two pages when the site has many of that kind (see "Stop before Send"). It as
   worked (also one that stopped before Send or the payment, also when a later try of it failed or the agent then called
   `give_up`) and proposed no tool for it, it gets one reminder with the steps of that flow
   (`DESIGN_REMINDER`, `REMINDER_STEPS` more steps, counted as `max_steps_per_task` is): without a design the drafter builds no
-  tool from the flow. When an error or a spent budget ends the reminder, the task is still `done` and its `result` says
+  tool from the flow. When an error or a spent budget ends the reminder, the task keeps its status (`done` or `gave_up`) and its `result` says
   `no tool design for ...`; a resume does not run it again. A
   `--rescan` run gets no reminder. The task stays `running`; its `outcome` is `gave_up` if the agent called `give_up`, `failed` on the
   step limit, a budget, or any error from the agent (the reason goes in `result`), else `done`. `check` copies the recording into the segment and only then makes the outcome the `status`, so a crash before that leaves a `running` task that a resume runs again. The tokens of

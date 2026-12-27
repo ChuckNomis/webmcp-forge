@@ -128,14 +128,14 @@ def _same_step(a: tuple, b: tuple) -> bool:
 def _form_steps(tool: dict[str, Any], known: dict[str, Any]) -> tuple[list[tuple], list[tuple], list[tuple]]:
     """A DOM tool's steps as (op, element, fixed value, input): the fields, what comes before the last field, what comes
     after. The element is the site map's selector of the field (`known`) when it is one of them. A select that sets a radio
-    group to the value of its own button (`known[selector]`) is a click on that button."""
+    group to the value of its own button (`known[selector]`: the types and first options of that field) is a click on that button."""
     steps = []
     for s in tool["action"].get("steps") or []:
         sel, value = s.get("selector") or s.get("url") or "", s.get("attributes" if s["op"] == "extract" else "value")
         given = _WHOLE_PLACEHOLDER.match(str(value))
         if s["op"] != "wait_for":
             el = next((k for k in known if _one_element(sel, k)), sel)
-            press = s["op"] == "select" and value is not None and value == known.get(el)
+            press = s["op"] == "select" and value is not None and known.get(el) == {("radio", value)}  # all the forms agree
             steps.append(("click", el, None, None) if press else (s["op"], el, None if given else value, given and given[1]))
     last = max((i for i, s in enumerate(steps) if s[0] in ("fill", "select")), default=-1)
     fields = [s for s in steps if s[0] in ("fill", "select")]
@@ -171,8 +171,10 @@ def _does_all(kept: dict[str, Any], gone: dict[str, Any], known: dict[str, Any])
     pairs, left, rest = _pairs(mine, theirs)
     if len(left) == len(rest) == 1:  # one field with a spelling that code can not compare: the input's name tells
         (a,), (b,) = left, rest
-        names = [set(str(s[3]).split("_")) for s in (a, b)]  # quantity, ticket_quantity
-        if (a[0], a[2]) == (b[0], b[2]) and a[3] and b[3] and (names[0] <= names[1] or names[1] <= names[0]) \
+        names = [set(str(s[3]).split("_")) for s in (a, b)]  # quantity, ticket_quantity: the form's only list
+        one = a[0] == "select" and sum(any(t == "select" for t, _ in k) for k in known.values()) == 1
+        if (a[0], a[2]) == (b[0], b[2]) and a[3] and b[3] \
+                and (a[3] == b[3] or one and (names[0] <= names[1] or names[1] <= names[0])) \
                 and not (a[1] in known and b[1] in known):
             pairs, left, rest = [*pairs, (a, b)], [], []
     _, lost, extra = _pairs(before, more)
@@ -200,9 +202,11 @@ def same_form_tools(tools: list[dict[str, Any]], evidence: dict[str, Any], site_
     found: dict[str, str] = {}
     stay: list[dict[str, Any]] = []
     for tool in sorted(forms, key=lambda t: (len(t["action"]["steps"]), len(ev(t, "step_ids"))), reverse=True):
-        known = {x["css_selector"]: x["options"][0] if x.get("type") == "radio" and x.get("options") else None
-                 for f in site_map.get("forms") or [] if f["id"] in ev(tool, "form_ids")
-                 for x in f["fields"] if x.get("css_selector")}
+        known: dict[str, set[tuple]] = {}
+        for f in site_map.get("forms") or []:
+            for x in f["fields"] if f["id"] in ev(tool, "form_ids") else ():
+                if x.get("css_selector"):
+                    known.setdefault(x["css_selector"], set()).add((x.get("type"), (x.get("options") or [None])[0]))
         mine = flows[tool["name"]]
         kept = next((k for k in stay if ev(k, "form_ids") == ev(tool, "form_ids")
                      and (not mine or not flows[k["name"]] or mine & flows[k["name"]])
