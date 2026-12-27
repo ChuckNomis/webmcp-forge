@@ -909,6 +909,10 @@ code: search_jobs_by_category_and_region: region enum set from the form's option
   or add a review note naming it". The prompts never mention the mark. A model that starts its own
   note with `code: ` only makes that note not count. Model notes are not cleaned of the mark: the
   fix runs more than once on the same draft, and on the second pass a real code note looks the same.
+- **A click on one of several options** (`choices` in the site map, #3). An input with no enum gets the texts of the
+  options. Example: without the list an agent asked for the bundle `9 + 2 - ₪900`, and the page has `9 + 2 - ₪1,100`. No list is
+  added when a text holds a date or a time, because that list is old the next day. Good: the agent copies a real text.
+  Bad: when the owner changes a price in the text, the tool needs a new draft (the loader then refuses the old text).
 - **Left alone:** a step with no link or an ambiguous one, fields with different option lists,
   options the page loads after another field (`loaded_by_page`), an input also used somewhere else
   in the action (a navigate URL, part of a value), a list written as `const` or `oneOf`/`anyOf`,

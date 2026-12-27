@@ -60,6 +60,20 @@ def test_the_choice_as_an_input_is_clean(draft, before_send_map):  # noqa: F811
     assert validate_scan_result(draft, before_send_map) == []
 
 
+@pytest.mark.parametrize("labels, given, want", [
+    (["5+1", "9+2"], {}, ["5+1", "9+2"]),
+    (["5+1", "9+2"], {"enum": ["9+2"]}, ["9+2"]),       # the model's own choice of them
+    (["Show 1/2/2030", "Show 2/2/2030"], {}, None),     # another list tomorrow
+    (["5+1", "at 21:00"], {}, None),
+])
+def test_an_input_that_chooses_an_option_gets_the_options(draft, before_send_map, labels, given, want):  # noqa: F811
+    from webmcp_forge_drafter.select_options import fix_select_options
+    next(s for s in before_send_map["steps"] if s["id"] == "s20")["choices"]["labels"] = labels
+    tool = _as_input(draft, **given)
+    fix_select_options(draft, before_send_map)
+    assert tool["input_schema"]["properties"]["bundle"].get("enum") == want
+
+
 def test_an_enum_with_an_option_the_page_does_not_have_is_refused(draft, before_send_map):  # noqa: F811
     _as_input(draft, enum=["5+1", "20+5"])
     assert any("'20+5', which is not an option of" in e for e in _choice_errors(draft, before_send_map))

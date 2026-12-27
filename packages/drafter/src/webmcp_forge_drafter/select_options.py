@@ -15,6 +15,9 @@ So before the draft is validated, code copies a select input's `enum` from the f
 
 A first option `0` whose label is a heading ("*Tickets*", "- choose -") is the empty choice, so it is no option (#3).
 
+A click that takes one of several recorded options (`choices`, #3) with an input that has no enum gets their texts too, but
+not when a text holds a date or a time (that list is old tomorrow).
+
 Left alone: a link that is missing or ambiguous, options the page loads after another field
 (`loaded_by_page`), an input also used elsewhere in the action, a list given as `const` or
 `oneOf`/`anyOf`, and an input whose other keywords refuse a value code would write (`type: integer`,
@@ -35,6 +38,7 @@ from .validate import CODE_NOTE, _OPS_FOR_KIND, _WHOLE_PLACEHOLDER, _allowed_cho
 
 # A label that asks for a choice ("*כמות כרטיסים*", "- choose -"), not one that names a value ("- None -", "$0 (free)").
 _HEADING = re.compile(r"\s*\*\D+$|\W*(?:select|choose|בחרו?|בחר/י)\b\D*$", re.IGNORECASE)
+_DATE_OR_TIME = re.compile(r"\d{1,2}[/.-]\d{1,2}[/.-]\d{2,4}|\d{1,2}:\d{2}")  # options that change every day
 _ANY_PLACEHOLDER = re.compile(r"\{\{\s*(\w+)\s*\}\}")
 
 Answer = TypeVar("Answer", bound=BaseModel)
@@ -162,6 +166,21 @@ def _fix_input(name: str, prop: str, schema: dict[str, Any], options: list[str],
             f"removed: {shown}")
 
 
+def _choice_options(tool: dict[str, Any], prop: str, steps_index: _SelectorIndex, page_routes: dict[str, str]) -> list[str]:
+    """The texts of the options `prop` chooses with a click, that every recording on the tool's pages has; [] when it is no
+    such input or a text holds a date or a time."""
+    found: list[list[str]] = []
+    for st, _, recorded, here in _walk_recorded(tool, steps_index, page_routes):
+        match = _WHOLE_PLACEHOLDER.match(str(st.get("value") or ""))
+        if match and match.group(1) == prop:
+            if st["op"] != "click":
+                return []
+            found += [s["choices"]["labels"] for s in here or recorded
+                      if (s.get("choices") or {}).get("selector") == st["selector"]]
+    labels = [t for t in found[0] if all(t in other for other in found)] if found else []
+    return [] if any(_DATE_OR_TIME.search(t) for t in labels) else labels
+
+
 def fill_select_options(tools: list[dict[str, Any]], site_map: dict[str, Any]) -> list[str]:
     """Edit the tools' select inputs in place (see the module text); return the review notes to add."""
     steps_index = _SelectorIndex()
@@ -176,6 +195,10 @@ def fill_select_options(tools: list[dict[str, Any]], site_map: dict[str, Any]) -
             continue
         for prop, schema in props.items():
             if not isinstance(schema, dict):
+                continue
+            if action["type"] == "dom_simulation" and "enum" not in schema and (
+                    texts := _choice_options(tool, prop, steps_index, page_routes)):
+                _fix_input(tool["name"], prop, schema, texts, None, add=True)
                 continue
             if action["type"] == "dom_simulation":
                 fields = _dom_fields(tool, prop, steps_index, page_routes, site_map["forms"])
