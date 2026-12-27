@@ -108,13 +108,14 @@ def _answer_keys(tool: dict[str, Any], site_map: dict[str, Any], families: dict[
                  ) -> tuple[dict[str, set[str]], dict[str, int]]:
     """({value: the plain keys it has}, {key: its place in the answers}) of a GET api_call tool's saved answers,
     leaving out the values each answer's own URL holds. Only what the tool returns counts, under its new name (#4)."""
+    names = (tool["action"].get("output") or {}).get("fields", {})   # the draft's own names: the contract checked them
     by_value: dict[str, set[str]] = defaultdict(set)
     order: dict[str, int] = {}
     for r, captured in _recorded(tool["action"]["request"], site_map, families):
         _, path, query = _parts(r["url"])
         own = set(path.split("/")) | {v for vs in query.values() for v in vs} | set(captured.values())
         for key, value in _leaves(kept_sample(r.get("response_sample") or "", tool["action"])):
-            if isinstance(value, (str, int)) and not isinstance(value, bool) and _KEY.fullmatch(key):
+            if isinstance(value, (str, int)) and not isinstance(value, bool) and (key in names or _KEY.fullmatch(key)):
                 text = str(value)
                 if len(text) >= 2 and text not in own:
                     by_value[text].add(key)

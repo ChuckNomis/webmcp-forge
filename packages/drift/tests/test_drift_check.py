@@ -170,6 +170,14 @@ def test_a_picked_field_that_the_site_renamed_is_drift():
                              "did the site rename it?")
 
 
+def test_an_answer_without_any_picked_field_names_them():
+    """The loader then says ok: false."""
+    tool = picking(fields={"show_id": "id"})
+    result, _ = called({"result": {"ok": False, "status": 200, "error": "x", "missing_fields": ["show_id"]}}, tool=tool)
+
+    assert result.status == BROKEN and "it has no field show_id (id)" in result.reason
+
+
 def test_a_cut_answer_is_drift_only_for_a_tool_that_picks_fields():
     cut = {"result": {"ok": True, "status": 200, "truncated": True, "data": '{"a'}}
 

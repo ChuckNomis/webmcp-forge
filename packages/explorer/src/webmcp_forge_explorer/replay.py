@@ -645,6 +645,9 @@ def api_check(browser, site_url: str, tool: dict, manifest: dict, pages: tuple[s
         status, text = replay_tool(browser, site_url, called, manifest, pages, writes, args=args, answer=answer,
                                    never_touch=never_touch, read_posts=read_posts, pings=pings, settle_ms=settle_ms,
                                    noise=noise)
+        if status in ("failed", "passed") and answer.get("missing_fields"):   # #4: every picked field must be there (`ok` is false when all are gone)
+            gone = ", ".join(f"{name} ({output['fields'].get(name)})" for name in answer["missing_fields"])
+            return {"status": FAILED, "reason": f"the call with {_text(args)} got an answer that has no field {gone}"}
         if status == "failed" or (status == "passed" and answer.get("status") != 200):
             got = f"answered {answer['status']}" if "status" in answer else text
             return {"status": FAILED, "reason": f"the call with {_text(args)} {got}"}
@@ -653,12 +656,9 @@ def api_check(browser, site_url: str, tool: dict, manifest: dict, pages: tuple[s
         if answer.get("web_page"):   # #688: a web page where data was expected (#581): a login page, or a path the site lost
             sent = f", after a redirect to {answer['redirected_to']}" if answer.get("redirected_to") else ""
             return {"status": FAILED, "reason": f"the call with {_text(args)} answered with a web page, not data{sent}"}
-        if called["action"].get("output"):   # #4: every picked field must be there
+        if called["action"].get("output"):   # #4
             if answer.get("truncated"):
                 return {"status": FAILED, "reason": f"the call with {_text(args)} got an answer that is too large to pick fields from"}
-            if answer.get("missing_fields"):
-                gone = ", ".join(f"{name} ({output['fields'].get(name)})" for name in answer["missing_fields"])
-                return {"status": FAILED, "reason": f"the call with {_text(args)} got an answer that has no field {gone}"}
         answers.append(json.dumps(answer.get("data"), sort_keys=True))
         return None
 

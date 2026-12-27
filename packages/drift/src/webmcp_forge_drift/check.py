@@ -294,8 +294,8 @@ def _call_read(view: PageView, tool: dict[str, Any], inp: CheckInput, result: To
         return _finish(result, BROKEN, "call", f"{where} answered with a web page, not data{sent} (a login page, "
                                                "or a path the site no longer knows?)")
     output = tool["action"].get("output")
-    if output and reply.get("ok") is True:   # #4: the loader names a picked field that the answer does not have
-        if reply.get("truncated"):
+    if output:   # #4: the loader names a picked field that the answer does not have (`ok` is false when all are gone)
+        if reply.get("ok") is True and reply.get("truncated"):
             return _finish(result, BROKEN, "call", f"{where} answered, but the answer is too large to pick fields from")
         if reply.get("missing_fields"):
             source = f"{output['from']}: " if "from" in output else ""

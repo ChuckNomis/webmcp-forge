@@ -829,7 +829,7 @@ At least one such field must stay, not all: which ones are useful is a rule of t
 Limit: two inputs of one tool can have the same picked fields. The replay compares the whole answers then
 (`explorer/README.md`).
 
-Tests: `tests/test_output_fields.py`, `tests/test_status_fields.py`, `tests/test_output_schemas.py` (the note).
+Tests: `tests/test_draft_output_fields.py`, `tests/test_status_fields.py`, `tests/test_output_schemas.py` (the note).
 
 ## The shape of an answer: written by code (#678)
 
@@ -860,7 +860,8 @@ tool:      "output_schema": {"type": ["object", "null"], "properties": {"rating"
 - Limits: a value of another type than the scan saw (a text where it saw a number) does not fit. The recorded
   requests are matched by method, server, route and fixed query, not by body: tools that share one POST route (a
   GraphQL endpoint) all get the `anyOf` of every shape seen there. That fits each of their answers, but says less.
-- A tool with `output` (#4, "Output fields") gets the shape of its picked fields, under their new names.
+- A tool with `output` (#4, "Output fields") gets the shape of its picked fields, under their new names. Each new name is
+  copied: it is the draft's own, so the rules for a site key (length, token-like) do not apply.
 - Code owns the field: every other `output_schema` is removed (a tool with no such answer, a tool that is not an
   `api_call`, or one the model wrote). The model's answer types (`models.py`) have no such field.
 - It runs in `cli.py` after `fill_id_sources`, and in `repair.py` after a repair (a repaired tool comes from the

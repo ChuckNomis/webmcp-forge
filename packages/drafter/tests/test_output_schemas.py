@@ -1,5 +1,7 @@
 """#678: code writes each api_call tool's `output_schema` from the answers the scan recorded, loose enough to fit
 every real answer (the scanner saw only one or two)."""
+import pytest
+
 from webmcp_forge_schema.templating import path_template
 from webmcp_forge_drafter.output_schemas import fill_output_schemas
 
@@ -103,6 +105,16 @@ def test_the_picked_fields_give_the_output_schema():
     [out] = _fill(tool, requests=[_req("r1", "https://golden.test/api/shows", seen)])
     assert out["output_schema"] == {"type": ["array", "null"], "items": {
         "type": ["object", "null"], "properties": {"show_id": {"type": ["number", "null"]}}}}
+
+
+@pytest.mark.parametrize("new", ["a" * 42, "secondary_show_2_number"])
+def test_every_new_name_that_the_contract_permits_is_kept(new):
+    """The name is the draft's own, not site text: no length or token rule for a site key."""
+    tool = _api("list_rooms", "/api/rooms")
+    tool["action"]["output"] = {"fields": {new: "id"}}
+    [out] = _fill(tool, requests=[_req("r1", "https://golden.test/api/rooms", {"type": "array", "items": {
+        "type": "object", "properties": {"id": {"type": "integer"}}}})])
+    assert list(out["output_schema"]["items"]["properties"]) == [new]
 
 
 def test_a_read_that_returns_the_whole_answer_gets_a_note():

@@ -8,6 +8,7 @@ from test_loader import JSON_TYPE, api_tool, call_tool, manifest
 
 pytestmark = pytest.mark.browser
 
+CHANGED = "the answer of the site does not have the fields of this tool: the site may have changed"
 OUTPUT = {"from": "data.shows", "fields": {"show_id": "id", "name": "title", "date": "schedule.date"}}
 SHOW = {"id": 5001, "title": "<p>Sample band</p>", "img": "a.jpg", "schedule": {"date": "2027-01-04"}}
 
@@ -66,7 +67,22 @@ def test_an_empty_or_null_list_is_not_reported(answer, body, data):
 @pytest.mark.parametrize("body", [{"other": 1}, {"data": {"shows": "x"}}])
 def test_from_finds_no_list_or_object(answer, body):
     out = answer(body)
-    assert out["ok"] is True and out["data"] is None and out["missing_fields"] == ["show_id", "name", "date"]
+    assert out == {"ok": False, "status": 200, "error": CHANGED, "missing_fields": ["show_id", "name", "date"]}
+
+
+def test_no_picked_field_at_all_is_a_failure(answer):
+    """[{}, {}] with ok: true reads as "two shows without details", not as a site that changed."""
+    out = answer(shows({"nr": 1, "heading": "A"}, {"nr": 2, "heading": "B"}))
+    assert out == {"ok": False, "status": 200, "error": CHANGED, "missing_fields": ["show_id", "name", "date"]}
+
+
+def test_a_post_never_becomes_a_failure(loader_page):
+    """A write that was done must not look like one that the agent sends again."""
+    tool = api_tool("save_show", "POST", "/api/shows")
+    tool["action"]["output"] = OUTPUT
+    page = loader_page(manifest(tool), {"/api/shows": (200, JSON_TYPE, '{"saved": true}')})
+    out = call_tool(page, "save_show", {})["result"]
+    assert out["ok"] is True and out["missing_fields"] == ["show_id", "name", "date"]
 
 
 @pytest.mark.parametrize("value, text", [
@@ -74,6 +90,11 @@ def test_from_finds_no_list_or_object(answer, body):
     ("a < b", "a < b"),
     ("a < b and c > d", "a < b and c > d"),
     (["<b>x</b>", {"y": "<i>z</i>"}], ["x", {"y": "z"}]),
+    ("<p>3 < 5 is true</p>", "3 < 5 is true"),
+    ("<p>open <b", "open <b"),
+    ("<header>Sold out</header><footer>Doors at 20:00</footer>", "Sold out Doors at 20:00"),   # a field is no page
+    ('<a title="a > b" href="/x">Tickets</a>', "Tickets"),
+    ("<style>p {}</style><p>Hi</p>", "Hi"),
     ("<\u200bp>Hi</p>", "Hi"),                                          # a tag split by a hidden character
     ("<p>Bearer&nbsp;abc12345678</p>", "Bearer [secret]"),               # a secret that the markup hid
 ])

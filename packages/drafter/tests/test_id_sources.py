@@ -1,6 +1,8 @@
 """#612: code says in an id input's description which read tool returns that id (tickets.example.com's two show ids)."""
 import json
 
+import pytest
+
 from webmcp_forge_schema.templating import path_template
 from webmcp_forge_drafter.id_sources import fill_id_sources
 
@@ -192,13 +194,14 @@ def test_on_a_tie_in_a_cut_answer_texts_and_numbers_keep_their_order():
     assert _desc(row, "rid") == "Use the zz from list_rows."
 
 
-def test_a_source_is_named_by_its_new_field_name():
+@pytest.mark.parametrize("new", ["show_id", "a" * 42])
+def test_a_source_is_named_by_its_new_field_name(new):
     """#4: the agent sees only the picked fields, so the sentence names them."""
     show = _api("get_show", "/api/events/item/{{itemid}}", {"itemid": {"type": "integer"}})
     events = _api("list_events", "/api/events/list", {})
-    events["action"]["output"] = {"from": "result.show", "fields": {"show_id": "eventId"}}
+    events["action"]["output"] = {"from": "result.show", "fields": {new: "eventId"}}
     fill_id_sources(_doc(events, show), _site_map())
-    assert _desc(show, "itemid") == "Use the show_id from list_events."
+    assert _desc(show, "itemid") == f"Use the {new} from list_events."
 
 
 def test_a_field_that_the_tool_does_not_return_is_no_source():

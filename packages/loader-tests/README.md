@@ -329,15 +329,15 @@ masked data. The whole answer is also cleaned and scrubbed again at the end, as 
 | The value, or an object on its path, is `null` | `null`: not missing |
 | The list is empty | `[]` |
 | `from` finds `null` | `data: null` |
-| `from` finds nothing, a text or a number | `data: null`, and all names in `missing_fields` |
+| No item has any of the fields, or `from` finds nothing, a text or a number | `ok: false`, "the answer of the site does not have the fields of this tool: the site may have changed", and all names in `missing_fields`. A tool that writes keeps `ok: true` (a write that was done must not be sent again) |
 | An item that is not an object | `{}` |
 | An error answer, a web page, or an answer that was cut (over 100,000 characters) | As without `output` |
 
 **HTML becomes text** in each picked string that has a tag or a comment, also inside a picked list or object. A text
 such as `a < b` has no tag, so it does not change. Known limits: the address of a link is lost, only the common entities
-(`&amp;`, `&nbsp;`, ...) are decoded, an entity in a text with no tag stays, and a `<` that is no tag, in a text that
-also has tags, can take the words after it up to the next `>`. HTML more than 64 levels deep in a
-picked object stays.
+(`&amp;`, `&nbsp;`, ...) are decoded, and an entity in a text with no tag stays. A `<` that starts no tag stays
+(`<p>3 < 5</p>` gives `3 < 5`), and so do the words of a `<header>` or `<footer>`: a field is a piece of a page, not a
+page. HTML more than 64 levels deep in a picked object stays.
 
 Each row of the table has a test. `test_the_answer_is_less_than_half` measures 100 invented shows.
 

@@ -22,6 +22,7 @@ from __future__ import annotations
 
 import json
 import re
+from collections.abc import Container
 from typing import Any
 
 from webmcp_forge_schema.units import request_families
@@ -39,8 +40,9 @@ def _plain(key: str) -> bool:
     return bool(_KEY.fullmatch(key)) and not _TOKEN_LIKE.fullmatch(key)
 
 
-def loose(schema: Any) -> dict[str, Any]:
-    """The scanner's schema of a sample answer, made to fit every real answer of the same shape."""
+def loose(schema: Any, names: Container[str] = ()) -> dict[str, Any]:
+    """The scanner's schema of a sample answer, made to fit every real answer of the same shape. `names`: the new
+    names of an `output` (#4), which the contract checked, so each is copied."""
     if not isinstance(schema, dict):
         return {}
     out: dict[str, Any] = {}
@@ -50,11 +52,11 @@ def loose(schema: Any) -> dict[str, Any]:
             return {}   # seen only as null: says nothing about the type a later answer has
         out["type"] = list(dict.fromkeys(["number" if t == "integer" else t for t in types] + ["null"]))
     if isinstance(schema.get("properties"), dict):
-        out["properties"] = {k: loose(v) for k, v in schema["properties"].items() if _plain(k)}
+        out["properties"] = {k: loose(v) for k, v in schema["properties"].items() if k in names or _plain(k)}
     if isinstance(schema.get("items"), dict):
-        out["items"] = loose(schema["items"])
+        out["items"] = loose(schema["items"], names)
     if isinstance(schema.get("anyOf"), list):
-        out["anyOf"] = [loose(s) for s in schema["anyOf"]]
+        out["anyOf"] = [loose(s, names) for s in schema["anyOf"]]
     return out
 
 
@@ -77,7 +79,7 @@ def fill_output_schemas(doc: dict[str, Any], site_map: dict[str, Any]) -> None:
                     and (note := f"{CODE_NOTE}{tool['name']}{WHOLE_ANSWER}; check that the agent needs all of it") not in doc.setdefault("review_notes", [])):
                 doc["review_notes"].append(note)     # #6
             if response := picked_shape(seen, output) if output else seen:   # #4: only the fields the tool returns
-                shape = loose(response)
+                shape = loose(response, output["fields"] if output else ())
                 shapes[json.dumps(shape, sort_keys=True)] = shape
         if shapes:
             found = list(shapes.values())
