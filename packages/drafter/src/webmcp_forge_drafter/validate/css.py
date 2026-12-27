@@ -236,6 +236,11 @@ class _SelectorIndex:
             self._by_key.setdefault(key, []).append(item)
             self._by_loose.setdefault(loose, []).append(item)
 
+    def add_step(self, step: dict[str, Any], item: Any = None) -> None:
+        """A recorded step: by its selector, and by the group of options it chose from (#3)."""
+        for selector in (step.get("css_selector"), (step.get("choices") or {}).get("selector")):
+            self.add(selector, step if item is None else item)
+
     @staticmethod
     def _join(*groups: list[Any]) -> list[Any]:
         seen: dict[int, Any] = {}

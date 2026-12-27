@@ -17,7 +17,7 @@ from .common import (_PLACEHOLDER, _SAFE_RELATIVE, _is_card_field, _names, _norm
 from .context import Draft
 from .files import _file_step_errors
 from .forms import _dom_field_errors, _hidden_submit_errors, _opener_errors, _scoped_fields, _unproved_group_forms
-from .steps import (_disabled_field_errors, _walk_recorded, _instance_specific_errors, _item_page_errors, _link_click_errors, _linked_select_errors,
+from .steps import (choice_click_errors, _disabled_field_errors, _walk_recorded, _instance_specific_errors, _item_page_errors, _link_click_errors, _linked_select_errors,
                     _recorded_step_errors, _unstable_step_errors)
 
 
@@ -129,6 +129,7 @@ def dom_simulation_errors(c: Draft, tool: dict[str, Any], ev: dict[str, Any], pr
             # templated the scanner's way first, so it matches /reservation/{id}).
             elif _norm(path_template(urlsplit(url).path or "/")) not in known_routes:
                 errors.append(f"{name}: navigate url {url} not observed")
+    errors += choice_click_errors(name, tool, props, steps_index, review_notes)
     errors += _search_read_errors(name, tool)
     errors += _first_click_page_errors(name, tool, site_map)
     errors += _opener_errors(name, tool, site_map, ev)
@@ -312,7 +313,8 @@ def unseen_routes(sel: str, tool: dict[str, Any], site_map: dict[str, Any],
     `positional`: also judge a positional selector, by its exact text (_recorded_step_errors refuses a wrong one)."""
     def same(other: str | None) -> bool:
         return bool(other) and (positional and sel == other or _same_element(sel, other) or _same_element(other, sel))
-    recorded = [s for s in site_map.get("steps") or [] if same(s.get("css_selector"))]
+    recorded = [s for s in site_map.get("steps") or []
+                if same(s.get("css_selector")) or same((s.get("choices") or {}).get("selector"))]
     if not recorded:
         return [], []
     unseen = []

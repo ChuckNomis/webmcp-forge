@@ -425,6 +425,8 @@ Every field is optional at the top level, so old site maps stay valid.
   `navigated_to` is null. Any step may also have `unstable` (optional, only `true`, #487): on a new
   load of its page the step's selector no longer found its element, while one element of its tag had
   its label (an id new on each load, such as `button#ui-id-17` then `#ui-id-23`); no tool may use it.
+  A `click` step on one of several options may have `choices` (optional, #3): `selector` (the group) and
+  `labels` (the text of each option, 2 to 50, all different).
   `navigated_to` is null.
 - `flows[]`: `id` (`^fl\d+$`), `name`, `why`, `task`, `start_page`, `steps` (ids), `request_ids`,
   `outcome` (`completed`, `stopped_at_payment`, `stopped_before_send`, `failed`, `unfinished`;
@@ -691,6 +693,7 @@ Each `dom_simulation` step must carry the fields its `op` needs, or the schema r
 |---|---|
 | `click`, `open`, `wait_for`, `extract` | `selector` |
 | `open` also | the selector must be a `<summary>`; the loader opens its drawer only if it is closed |
+| `click` with a `value` | the selector finds a group of options, and the loader clicks the one with that text (#3) |
 | `fill`, `select` | `selector` and `value` |
 | `navigate` | `url` |
 

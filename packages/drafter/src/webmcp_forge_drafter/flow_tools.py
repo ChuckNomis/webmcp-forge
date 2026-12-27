@@ -208,7 +208,7 @@ def base_flow_tool(flow: dict[str, Any], site_map: dict[str, Any]) -> FlowBase:
 
     steps_index = _SelectorIndex()
     for st in site_map.get("steps") or []:
-        steps_index.add(st["css_selector"], st)
+        steps_index.add_step(st)
     form_ids = list(dict.fromkeys(form_ids))
     must, changes = _risk(doc["suggested_steps"], page_ids, form_ids, site_map, steps_index, requests)
     # The floors exactly as the validator holds them (_floor_errors): a tool that cites or uses a

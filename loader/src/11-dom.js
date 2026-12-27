@@ -13,15 +13,32 @@
   // The call was cancelled by the agent or ran out of time
   class StepStop extends Error {}
 
+  // A click step with a value (#3) chooses: its selector names a group of options, and the value is the text of one of
+  // them. The whole text wins over a part of it; spaces do not count ("5 + 1" is "5+1").
+  const choosing = (s) => s?.op === "click" && s.value !== undefined;
+  const takesValue = (s) => s?.op === "fill" || s?.op === "select" || choosing(s);
+  function optionsWith(found, value, fail, failLater) {
+    const words = (text) => visible(String(text ?? "")).replace(/\s+/g, "").toLowerCase();
+    const want = typeof value === "string" || typeof value === "number" ? words(value) : "";
+    if (!want) return fail("needs the text of one option");
+    const texts = found.map((el) => [words(el.textContent), words(attr(el, "aria-label"))]);
+    for (const fits of [(text) => text === want, (text) => text.includes(want)]) {
+      const hits = found.filter((el, i) => texts[i].some(fits));
+      if (hits.length) return hits;
+    }
+    return failLater(`has no option ${ownStringify(String(value))}`);
+  }
+
   // Looks at a click target WITHOUT clicking. Returns { click } or throws a FormToolError. Never a file
   // or password box, never a link or a form that leaves the site (a javascript: address has no origin and
   // never passes), never a link or form that opens another window, never what a person cannot see.
-  function planClick(label, selector, manifest, settling = false) {
+  function planClick(label, selector, manifest, settling = false, value = undefined) {
     const fail = (why) => { throw new FormToolError(`${label} ${why}`); };
     const failLater = (why) => { throw new FormToolError(`${label} ${why}`, true); };
     let found;
     try { found = queryAll(document, selector); } catch { return fail("has a selector that is not valid"); }
     if (found.length === 0) failLater("is not on the page");
+    if (value !== undefined) found = optionsWith(found, value, fail, failLater);
     // The site's marks for steps only the person may do (#418), looked at before the checks that only wait,
     // so a marked button that is disabled for now is still refused before any step runs (and on every
     // twin, before the shown one is picked). Nothing inside "interaction" is clicked; inside "submission"
@@ -174,7 +191,7 @@
   function planStep(label, s, value, manifest, settling = false, pick = keepSelector) {
     const selector = pick(document, s.selector);
     if (s.op === "fill" || s.op === "select") return planField(document, label, selector, value, "on the page", s.op === "fill" ? "text" : "choice", settling);
-    if (s.op === "click") return planClick(label, selector, manifest, settling);
+    if (s.op === "click") return planClick(label, selector, manifest, settling, value);
     if (s.op === "open") return planOpen(label, selector, manifest, settling);
     return undefined;
   }
@@ -230,9 +247,9 @@
       const s = steps[i];
       const bad = stepProblem(s, i, labelOf(i), given, onlyNavigates(tool.action));
       if (bad) return { ok: false, error: bad, step: i + 1 };
-      prepared.push({ s, label: labelOf(i), index: i, value: s.op === "fill" || s.op === "select" ? fill(s.value, given) : undefined });
+      prepared.push({ s, label: labelOf(i), index: i, value: takesValue(s) ? fill(s.value, given) : undefined });
     }
-    const skip = (p) => (p.s.op === "fill" || p.s.op === "select") && (p.value === undefined || p.value === null);
+    const skip = (p) => takesValue(p.s) && (p.value === undefined || p.value === null);
     const planOf = (p, settling = false) => planStep(p.label, p.s, p.value, manifest, settling, pick);
     const acts = (p) => p.s.op === "fill" || p.s.op === "select" || p.s.op === "click" || p.s.op === "open";
     // #39: a filled box is left (blur, focusout) when a person would leave it. Look at the next step that acts (not a
@@ -445,8 +462,8 @@
       const s = steps[i];
       const label = labelOf(s, i);
       if (s.op === "navigate") continue;
-      const value = s.op === "fill" || s.op === "select" ? fill(s.value, given) : undefined;
-      if ((s.op === "fill" || s.op === "select") && (value === undefined || value === null)) continue;
+      const value = takesValue(s) ? fill(s.value, given) : undefined;
+      if (takesValue(s) && (value === undefined || value === null)) continue;
       try {
         if (s.op === "wait_for" || s.op === "extract") {
           const selector = pick(document, s.selector);

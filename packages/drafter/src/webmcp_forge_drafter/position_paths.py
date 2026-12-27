@@ -49,7 +49,7 @@ def position_path_notes(doc: dict[str, Any], site_map: dict[str, Any]) -> None:
     """Write the notes again, in place: the old ones go first, so a run after a repair leaves no stale note."""
     steps_index = _SelectorIndex()
     for st in site_map.get("steps") or []:
-        steps_index.add(st["css_selector"], st)
+        steps_index.add_step(st)
     page_routes = {p["id"]: p["route_template"] for p in site_map.get("pages") or []}
     notes = [n for n in doc["review_notes"] if not _OWN.fullmatch(n)]
     for tool in doc["manifest"]["tools"]:

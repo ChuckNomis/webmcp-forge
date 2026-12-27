@@ -731,6 +731,14 @@ How it works:
   breaks on the next load is never made. Bad: one more page load per page; a page that shows other
   content on each load can make a good step `unstable`. Test:
   `test_flow_end_marks_a_selector_that_changes_on_a_new_load_unstable` (`tests/pages/changing-id.html`).
+- **A click on one of several options (#3).** A page sells two ticket bundles, 5+1 and 9+2. When the agent clicks
+  one, the step keeps the group: `"choices": {"selector": "div.d-flex > span", "labels": ["5+1", "9+2"]}`. The agent
+  sees `one of: 5+1 | 9+2` and may make that click an input. The options are the shown elements with the same tag in
+  the same parent, 2 to 50, each with a different text, and only when the step's selector ends in a position
+  (`:nth-of-type(2)`). The options are dropped when one holds typed text or a login secret, or when the selector is
+  rebuilt at the flow's end. Good: a tool can take the choice as an input. Bad: options in separate parents
+  (`li > button`) are not found. Tests: `test_a_click_on_one_of_several_options_sends_them_all`,
+  `test_a_click_keeps_the_options_beside_it`.
 - **Which step caused a request.** A step sets the trigger `step:sN` on every page's
   `NetworkRecorder`; a request records the trigger at the moment it starts (`triggered_by`).
   The trigger ends 1.5 s after the last step, request or navigation it caused (`IDLE_SECONDS`);

@@ -70,7 +70,7 @@ def draft_context(result: dict[str, Any], site_map: dict[str, Any]) -> Draft:
     step_selectors = index.step_css_selectors()
     steps_index = _SelectorIndex()  # recorded step selector (by selector_key) -> its steps
     for st in site_map.get("steps") or []:
-        steps_index.add(st["css_selector"], st)
+        steps_index.add_step(st)
     page_routes = {p["id"]: p["route_template"] for p in site_map["pages"]}
     # The editor's rules run only on an explorer's map: a scanner's map is checked as it always was.
     editor = index.has_flows

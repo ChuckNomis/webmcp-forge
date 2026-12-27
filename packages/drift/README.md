@@ -325,6 +325,7 @@ checked (a broken one is not valid). When the page replaced the `shadowRoot` get
 | a form's field | exactly 1 element inside that form, or a group of radios (or checkboxes) with one name, or several of which exactly 1 is shown | what the loader fills |
 | a DOM `fill`, `select` | exactly 1 element (or a radio/checkbox group), or several of which exactly 1 is shown | same |
 | a DOM `click` | exactly 1 element, or several of which exactly 1 is shown | the loader refuses 0 and 2 or more shown; of several with one shown (a hidden twin: a phone menu's copy, a closed dialog's copy) it uses the shown one (#463) |
+| a DOM `click` with a `value` | at least 1 element | the selector finds a group of options, and the value chooses one (#3) |
 
 "Shown" is the loader's first look (`hiding()`): not under `aria-hidden` and not inside a transparent wrapper (also
 across shadow roots, up to the host, #560; a `display: contents` wrapper has no box, so its opacity does not count), drawn, larger than 1 px, not off screen to the left or top, not

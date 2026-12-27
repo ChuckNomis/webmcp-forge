@@ -253,6 +253,8 @@ class FlowRecording:
             else:
                 shown = '"%s"' % (s["label"] if s["kind"] == "click" else s["value"])
             line = f'{s["id"]} {s["kind"]} {s["css_selector"]} {shown}'
+            if s.get("choices"):
+                line += " one of: " + " | ".join(t[:40] for t in s["choices"]["labels"][:12])
             reqs = [_describe(by_id[i]) for i in s["request_ids"] if i in by_id]
             lines.append(line + (" -> " + ", ".join(reqs) if reqs else ""))
         attached = {i for s in self.steps for i in s["request_ids"]}
@@ -714,6 +716,18 @@ class Recorder:
             return TYPED   # only a page's own call to the binding sends one with no safe plain selector
         return self._login_secrets.scrub(self._typed.scrub(selector))
 
+    def _admit_choices(self, selector: str, choices) -> dict | None:
+        """#3: the options beside a clicked one, only for the selector that is kept and with no typed text in them (the
+        page's own scripts can call the binding too)."""
+        if not isinstance(choices, dict) or not isinstance(choices.get("labels"), list):
+            return None
+        group, labels = choices.get("selector"), choices["labels"]
+        if (not isinstance(group, str) or not re.fullmatch(re.escape(group) + r":nth-of-type\(\d+\)", selector)
+                or not 2 <= len(labels) <= 50 or not all(isinstance(t, str) and 0 < len(t) <= 80 for t in labels)
+                or any(self._login_secrets.scrub(self._typed.scrub(t)) != t for t in labels)):
+            return None
+        return {"selector": group, "labels": list(labels)}
+
     # -- events (recorder thread) --------------------------------------
     def _on_step(self, source, payload) -> None:
         payload = payload if isinstance(payload, dict) else {}
@@ -744,6 +758,8 @@ class Recorder:
             "request_ids": [],
             "navigated_to": None,
         }
+        if kind == "click" and (choices := self._admit_choices(step["css_selector"], payload.get("choices"))):
+            step["choices"] = choices
         self._steps.append(step)
         self._raw_ids[sid] = []
         doc = payload.get("doc")
@@ -1138,6 +1154,8 @@ class Recorder:
             out.append({**s, "request_ids": ids, "navigated_to": self._typed.url(s["navigated_to"]),
                         "label": self._login_secrets.scrub(s["label"]),
                         "css_selector": self._login_secrets.scrub(s["css_selector"])})
+            if "choices" in s and not self._admit_choices(out[-1]["css_selector"], s["choices"]):
+                del out[-1]["choices"]   # a text typed after the click is known only now
         return out
 
     def _flow_start(self, name: str) -> None:
@@ -1237,6 +1255,7 @@ class Recorder:
                 for step_doc, s in mine:
                     if step_doc == doc and s["css_selector"] == old:
                         s["css_selector"] = new
+                        s.pop("choices", None)   # the group of the old selector
                         self._write({"type": "reselect", "step": s["id"], "old": old, "new": new})
 
     def _probe_selectors(self, steps: list[dict]) -> None:

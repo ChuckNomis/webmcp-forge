@@ -491,6 +491,12 @@ Example: for the job board's `fl1`, `get_flow` answers (shortened):
   the editor to end the tool at the submit and make the detail its own tool or a skip. The
   validator checks it too (see "The validator"). Good: the search tool works for any search. Bad:
   a long number that is a stable category id is flagged as well (a review note keeps it).
+- **Choices (`choices`, #3).** A page sells two ticket bundles, 5+1 and 9+2, and the explorer clicked 5+1. The
+  visitor chooses the bundle, so the tool must take it as an input. For each click on one of several options,
+  `get_flow` gives the option it chose, all the options, and `as_input`: the click step with the selector of the
+  whole group and the value `{{name}}`. A design input that points at such a click gives that step in
+  `suggested_steps`. Good: one tool for every option. Bad: only options with different texts, side by side in one
+  parent, are found. Tests: `tests/test_choice_clicks.py`.
 - **Input fields (`input_fields`).** Each design input is linked to the scanner's form field the
   step filled, so the input gets the field's `options`, `option_labels`, limits (`constraints`,
   only the set ones), `required`, `loaded_by_page`, and `file_upload: true` when the field is a file
@@ -2977,6 +2983,8 @@ name (or `scan-result:`). An empty list means every claim traces back to the sit
     counted as POST, and its `submit_request_ids`; a literal path is also compared templated, so
     `POST /reservation/1/apply` is caught for `/reservation/{id}/apply`), and no navigate to where a
     non-GET submit goes when that is not the form's own page (a GET form gives no such target);
+  - no `declarative_form` on a filled form, also when the form's method is GET: a script may send it
+    (a safe form, such as a search, is not held);
   - for a `dom_simulation`, no `click` after its last `fill` or `select` on one of the design's
     fields (a click, `wait_for` or `extract` on a field does not move that mark), and no `click`
     between its first and last such field that the explorer did not make there (`prepare_application:
@@ -3003,6 +3011,11 @@ name (or `scan-result:`). An empty list means every claim traces back to the sit
   but not the number (the cookie-banner note) does not count. A tool with no input before the click
   (a detail tool) may click it. This applies to any selector, not only recorded ones (on an
   explorer's map).
+- **A click that chooses (#3, `choice_click_errors`):** a tool with inputs that always clicks the same option of a
+  recorded group is refused (`always chooses '5+1', one of: 5+1 | 9+2`), unless a review note names the tool and
+  the option. A `click` with a `value` must use the recorded group as its selector and one whole `{{input}}` of type
+  string as its value, and an enum of that input holds only recorded options. The group selector without a value
+  is refused.
 - **One item page, then a read (#244):** a detail tool with no input before a `click` that the explorer
   saw open an item page (its `navigated_to`, templated, is a known route with a placeholder, such as
   `/products/{id}`) and that has an `extract` after it always reads that one item. Demostore's
@@ -4187,6 +4200,7 @@ of the same file (for example `_refused_errors` from `api_call_errors`).
 | `_ambiguous_form_errors` | - | `forms.py` | A `form:has(...)` selector that also matches another form |
 | `route_errors` | #262, C1 | `routes.py` | 10: a `navigate_to` or `available_on` route that the scan did not see |
 | `_recorded_step_errors` | #264 | `steps.py` | A recorded step used on another route or as another kind of step |
+| `choice_click_errors` | #3 | `steps.py` | A click that always chooses one option, or a wrong value on a click |
 | `_instance_specific_errors` | - | `steps.py` | A reusable tool that ends on one example result |
 | `_item_page_errors` | #244, #307 | `steps.py` | A tool with no input that always reads the same item page |
 | `_link_click_errors` | #332 | `steps.py` | Steps after a click that loads another page |

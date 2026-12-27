@@ -215,6 +215,25 @@
     return clean(el.getAttribute('placeholder') || el.getAttribute('title') || el.getAttribute('name') || '');
   }
 
+  // #3: a click on one of several options (two ticket bundles, a list of dates): the elements beside it with the same
+  // tag, each with its own text. {selector: the group, labels}, or null. The loader finds an option by its text.
+  function choicesOf(el, sel) {
+    var group = sel.replace(/:nth-of-type\(\d+\)$/, '');
+    if (group === sel || !el.parentElement) return null;
+    var tagName = el.tagName, seen = {}, labels = [];
+    var all = Array.prototype.filter.call(el.parentElement.children, function (n) {
+      return n.tagName === tagName && n.getClientRects().length > 0;
+    });
+    if (all.length < 2 || all.length > 50) return null;
+    for (var i = 0; i < all.length; i++) {
+      var text = clean(all[i].textContent), key = text.replace(/\s+/g, '').toLowerCase();
+      if (!key || seen['=' + key]) return null;   // two with one text can not be told apart
+      seen['=' + key] = true;
+      labels.push(text);
+    }
+    return { selector: group, labels: labels };
+  }
+
   function isCardField(el) {
     var ac = (el.getAttribute('autocomplete') || '').toLowerCase();
     if (ac.split(/\s+/).some(function (t) { return t.indexOf('cc-') === 0; })) return true;
@@ -242,7 +261,7 @@
     if (used.size > MAX_USED) used.delete(used.keys().next().value);
     try {
       fn({ kind: kind, css_selector: sel, label: label, value: blank ? '' : String(value), doc: DOC,
-           tag: el.tagName, css_plain: plainSel });
+           tag: el.tagName, css_plain: plainSel, choices: kind === 'click' ? choicesOf(el, sel) : null });
     } catch (e) {}
   }
 

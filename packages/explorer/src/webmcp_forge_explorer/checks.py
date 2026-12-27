@@ -60,7 +60,7 @@ def check_tool_design(design: dict, rec: FlowRecording, existing: list[dict],
             msgs.append(f"step {sid} is not in the recording.")
     for iname, sid in inputs.items():
         s = steps.get(sid)
-        if s is not None and s["kind"] not in _TYPED:
+        if s is not None and s["kind"] not in _TYPED and not s.get("choices"):
             msgs.append(f"input '{iname}' points at {sid}, which is a {s['kind']}, "
                         "not something typed or chosen.")
 

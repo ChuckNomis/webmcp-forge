@@ -548,6 +548,13 @@ to invent:
      the field has `loaded_by_page` options, describe them instead of an enum. Copy its limits.
      A select input missing from `input_fields` because two different fields matched needs an enum
      of the values the site takes, or a review note naming the tool and the input.
+   - get_flow's `choices` are clicks on one of several options (two ticket bundles). The visitor chooses, so make the
+     click an input: put `as_input` in place of the fixed click, with your input's name in its value. When the options
+     are fixed parts of the page, make the input an enum of the option texts, copied. When they change (a list of
+     shows or dates), use no enum, and say that the input is the name as the page shows it. An input that is not in
+     `required` skips its step when it is left out: use that for a choice the visitor can make later on the page. The
+     explorer may have clicked two options of one group to compare them: write one step for the group. When a choice
+     must stay fixed, add a review note naming the tool and the option.
    - A click in get_flow's `instance_specific` opens one example result the explorer picked (one
      job, one product: a long number in its selector or label). A tool with inputs is for any
      search, so end it at the submit; make the detail its own tool (with no inputs) or put it in

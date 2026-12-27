@@ -131,3 +131,9 @@ def test_a_tool_is_run_from_one_place_only_and_only_after_the_gate():
     assert check.count("view.call(") == inside.count("view.call(") == 2
     assert check.count("_call_read(") == 2                               # its definition, and the one place it is used
     assert "blocker = classify.call_blocker(tool)\n    if blocker is None:\n        _call_read(" in check
+
+
+def test_a_click_that_chooses_may_find_the_whole_group():
+    """#3: the selector of a click with a value finds every option."""
+    checks = selector_checks(dom_tool("pick", [{"op": "click", "selector": ".bundle", "value": "{{bundle}}"}]))
+    assert [c.rule for c in checks] == [SOME]

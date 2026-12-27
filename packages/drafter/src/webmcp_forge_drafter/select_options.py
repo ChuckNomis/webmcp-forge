@@ -160,7 +160,7 @@ def fill_select_options(tools: list[dict[str, Any]], site_map: dict[str, Any]) -
     """Edit the tools' select inputs in place (see the module text); return the review notes to add."""
     steps_index = _SelectorIndex()
     for st in site_map.get("steps") or []:
-        steps_index.add(st["css_selector"], st)
+        steps_index.add_step(st)
     page_routes = {p["id"]: p["route_template"] for p in site_map["pages"]}
     notes: list[str] = []
     for tool in tools:

@@ -36,6 +36,8 @@ Rules:
 - In propose_tool, a checkbox the visitor chooses (a filter such as "in stock only", a brand) is an
   input: the tool then sets it to true or false. A box in fixed (an "I agree" box) ends the tool
   before it, because a tool never ticks a fixed box.
+- A click that the answer shows as "one of" several options (a ticket bundle, a date) is a choice of the visitor: make
+  it an input too, not fixed. Click one option only; do not click a second one to compare.
 - Never type real personal data. Use only the fake identity in the briefing.
 - If a payment page or a card number field appears, stop: end the flow and call give_up.
 - Never press a button or send a form that books, orders, pays, cancels or deletes something
