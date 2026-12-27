@@ -4076,6 +4076,7 @@ the rules in this order. Errors come out in the same order as before the split.
 | `common.py` | Shared helpers: path and route normalising, route limits, placeholders, review notes and skips (`CODE_NOTE`), verbs |
 | `css.py` | Selector keys (`selector_key`) and the index of recorded step selectors |
 | `api.py` | An `api_call` (and a `bridge_call`): path, method, keys, host, encoding, body |
+| `output.py` | The `output` of an `api_call` (#4): only a read, only saved fields, never a secret |
 | `auth.py` | The `auth` block, its evidence, CSRF tokens |
 | `approval.py` | Approval and risk, chat places, proven reads, GET verbs |
 | `forms.py` | The form a selector means, openers, hidden submits, field inputs, limits |
@@ -4302,6 +4303,7 @@ code: checklist (shop): no tool get_product (read one product's details); make i
 | `position_paths.py` | Position-path notes (#530): `position_path_notes` writes a `code: ` review note for each DOM step that finds its element only by its position, and for each fill or select step with a position in its selector (#617) (see "A review note for each position-path step") |
 | `repeated_reads.py` | Repeated reads (#617): `join_repeated_reads` drops an `extract` step that repeats an earlier read of the same selector (see "Repeated read steps are joined by code") |
 | `id_sources.py` | Id sources (#612): `fill_id_sources` adds "Use the eventId from list_events." to an id input's description, from the saved answers of the draft's read tools (see "Which tool gives an id: written by code") |
+| `output_fields.py` | Output fields (#4): reads a saved shape or sample as the tool returns it (see "Output fields") |
 | `output_schemas.py` | Output schemas (#678): `fill_output_schemas` writes each `api_call` tool's `output_schema` from the recorded 2xx answers of its call, made loose by `loose` (see "The shape of an answer: written by code") |
 | `prompts.py` | The system prompt and the first message (counts only, no site text); the rules as a core and sections (`CORE_RULES`, `API_RULES`, `FORM_RULES`, `DOM_RULES`, `SHOP_RULES`, `AUTH_RULES`) and `unit_sections`, which picks the sections of one unit call (#618, see "The rules in sections"); the unit flow's `UNDERSTAND_PROMPT`, `UNIT_PROMPT`, `MERGE_PROMPT`; the editor sections added by `system_prompt` / `unit_prompt` for an explorer's map; `RESCAN_SECTION` (#56) |
 | `site_index.py` | Read-only queries over the site-map, `site_tool_names` (names the site registers itself), with grouping and quiet-link hiding; the explorer's flows and steps (`list_flows`, `get_flow`, `suggested_steps`) |

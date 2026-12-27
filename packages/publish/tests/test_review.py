@@ -960,3 +960,21 @@ def test_each_card_shows_the_plain_words_of_the_allow_box(tmp_path, draft):
     assert 'The "Allow?" box has no plain sentence' in contact
     reads = html.split('id="d1-t1"')[1].split("</article>")[0]            # search_rooms: never asks
     assert "Allow?" not in reads
+
+
+def test_the_page_shows_the_fields_that_a_tool_returns(tmp_path, draft):
+    """#4: a person sees which fields the agent gets, and where each one comes from."""
+    _, before = page_for(tmp_path / "before", draft)
+    assert "Returns only these fields" not in before
+    action = next(t for t in draft["manifest"]["tools"] if t["name"] == "search_rooms")["action"]
+    action["output"] = {"from": "rooms", "fields": {"room_id": "roomid", "note": "<b>"}}
+
+    _, page = page_for(tmp_path / "after", draft)
+
+    assert "<p>Returns only these fields of <code>rooms</code>:</p>" in page
+    assert "<tr><td><code>room_id</code></td><td><code>roomid</code></td></tr>" in page
+    assert "<code>&lt;b&gt;</code>" in page and "<code><b></code>" not in page
+
+    del action["output"]["from"]
+    _, page = page_for(tmp_path / "whole", draft)
+    assert "<p>Returns only these fields of the answer:</p>" in page
