@@ -76,6 +76,17 @@ def test_finish_writes_a_valid_draft(site_map_file, answer_file, tmp_path, capsy
     assert "wrote" in capsys.readouterr().out
 
 
+def test_finish_fills_endpoint_allowlist_when_the_answer_leaves_it_out(site_map_file, answer_file, tmp_path):
+    """The instructions say "Code fills endpoint_allowlist; do not write it", so its absence is no error (#5)."""
+    answer = json.loads(answer_file.read_text("utf-8"))
+    del answer["manifest"]["endpoint_allowlist"]
+    answer_file.write_text(json.dumps(answer), "utf-8")
+    out = tmp_path / "out"
+    assert main(["finish", str(answer_file), "--site-map", str(site_map_file), "--out", str(out)]) == 0
+    doc = json.loads((out / "restful-booker-local" / "scan-result.json").read_text("utf-8"))
+    assert doc["manifest"]["endpoint_allowlist"] == []
+
+
 def test_finish_model_name(site_map_file, answer_file, tmp_path):
     out = tmp_path / "out"
     assert main(["finish", str(answer_file), "--site-map", str(site_map_file), "--out", str(out),

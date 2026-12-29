@@ -288,7 +288,7 @@ class Manifest(_Model):
     schema_version: Literal["2"] = "2"
     site_id: str = Field(min_length=1)
     origins: list[str]
-    endpoint_allowlist: list[str]
+    endpoint_allowlist: list[str] = Field(default_factory=list)  # written by code (agent.fix_answer_allowlist)
     tools: list[Tool]
     auth: Auth | None = None
 

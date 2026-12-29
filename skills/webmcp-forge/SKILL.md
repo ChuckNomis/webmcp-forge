@@ -9,7 +9,15 @@ By default you do the work of the drafter's model (agent mode). The person can p
 the draft, and for the explorer. The commands of WebMCP Forge do the rest: the scan, the checks, the replay, the
 review page and the export. You write no code.
 
-Run every command from the `packages/` folder of the webmcp-forge repo. In the examples, the site id is `my-site`.
+Run every command from the `packages/` folder of the webmcp-forge repo. If you do not know where the repo is, ask the
+person. In the examples, the site id is `my-site`.
+
+The first time, install the packages and the browser of the scan (this needs [uv](https://docs.astral.sh/uv/)):
+
+```bash
+uv sync
+uv run playwright install chromium
+```
 
 ## Rules
 
