@@ -19,6 +19,9 @@ uv sync
 uv run playwright install chromium
 ```
 
+On Linux, use `uv run playwright install --with-deps chromium` for the second line: it also installs the system
+libraries of the browser, and it asks for the `sudo` password.
+
 ## Rules
 
 - **Never** run `webmcp-forge-publish export ... --approve` or `webmcp-forge-publish publish ... --approve` before

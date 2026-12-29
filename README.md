@@ -46,7 +46,8 @@ and replays, then stops for your approval before the export ([drafter](packages/
 You need [uv](https://docs.astral.sh/uv/) (it installs Python 3.14 for you) and a site that runs on your machine; the
 examples use `http://localhost:3000`. No API key? Run the two install lines, then use the skill (above) in place of
 the `webmcp-forge-draft` line. With a key, put it in the environment (`OPENAI_API_KEY`) and write your model's id in
-place of `MODEL`.
+place of `MODEL`. On Linux, use `uv run playwright install --with-deps chromium`: it also installs the system
+libraries of the browser, and it asks for the `sudo` password.
 
 From `packages/`:
 
