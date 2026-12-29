@@ -1025,7 +1025,8 @@ uv run webmcp-forge-draft finish out/my-site/answer.json --site-map out/my-site/
   function, `final_draft` in `agent.py`): `fix_draft`, `_with_scan` (`scan.model` is NAME, default `agent`; `token_usage` is 0 because the agent's tokens are not counted
   here), `validate_scan_result`, the shop and checklist notes, and `save_draft` (fallback selectors, position-path
   notes, id sources, output schemas, the rescan hash, `scan-result.json` and `scan-result.original.json`). It does
-  not run `settle_leftovers`: the agent fixes each error itself.
+  not run `settle_leftovers`: the agent fixes each error itself. The answer can leave out
+  `manifest.endpoint_allowlist`: code writes it from the tools (#5).
 
 | `finish` exit | Meaning |
 |---|---|

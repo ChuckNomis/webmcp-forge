@@ -43,6 +43,12 @@ and replays, then stops for your approval before the export ([drafter](packages/
 
 ## Try it
 
+You need [uv](https://docs.astral.sh/uv/) (it installs Python 3.14 for you) and a site that runs on your machine; the
+examples use `http://localhost:3000`. No API key? Run the two install lines, then use the skill (above) in place of
+the `webmcp-forge-draft` line. With a key, put it in the environment (`OPENAI_API_KEY`) and write your model's id in
+place of `MODEL`. On Linux, use `uv run playwright install --with-deps chromium`: it also installs the system
+libraries of the browser, and it asks for the `sudo` password.
+
 From `packages/`:
 
 ```bash
@@ -50,10 +56,15 @@ uv sync
 uv run playwright install chromium
 uv run pytest -m "not browser" -q          # the fast tests
 uv run webmcp-forge-scan http://localhost:3000 --site-id my-site   # scan a site on your machine
-uv run webmcp-forge-draft out/my-site/site-map.json --provider openai --model "$WEBMCP_FORGE_MODEL"   # draft the tools (uses a model)
+uv run webmcp-forge-draft out/my-site/site-map.json --provider openai --model MODEL   # draft the tools (uses a model)
 uv run webmcp-forge-publish review                                   # read the drafts: open out/review.html
 uv run webmcp-forge-publish export out/my-site/scan-result.json --approve   # the folder: out/my-site/export/
 ```
+
+Then put the tools on your site: copy `out/my-site/export/webmcp-forge/` into the folder that your site serves as is, and
+add the one tag from `out/my-site/export/DEPLOY.md` to every page. To see them, open Chrome, turn on
+`chrome://flags/#enable-webmcp-testing`, restart Chrome and open a page of your site. The developer console shows a line
+such as `[webmcp-forge] native: 3 tools registered for my-site on /books/1`.
 
 A site other than localhost needs a permission file, written by the site's owner (`--permission`; see
 [the scanner README](packages/scanner/README.md)). The drafting step uses a model and costs money (a local model through Ollama costs
