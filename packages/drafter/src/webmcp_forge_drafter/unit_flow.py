@@ -17,6 +17,7 @@ from __future__ import annotations
 import json
 import re
 import threading
+from collections import Counter
 from concurrent.futures import ThreadPoolExecutor, as_completed
 from dataclasses import dataclass, field
 from typing import Any, Literal
@@ -256,6 +257,15 @@ def _kept_tool(drop: Any, joined: _Joined, dropped: set[str]) -> dict[str, Any] 
     return staying[named[0]] if len(named) == 1 else None
 
 
+def _denied_drops(edits: MergeEdits, joined: _Joined) -> set[str]:
+    """#9: the drops the same answer speaks against: they name no tool that stays, and a main job or another drop's
+    `kept` names the tool. A real answer dropped list_events ("It is not to be dropped") and gave it a job. The tool stays.
+    Not when a rename gives the name to another tool: then the drop only makes the name free."""
+    dropped = {d.tool for d in edits.drop}
+    needed = ({d.kept for d in edits.drop} | {c.tool for c in edits.job_coverage or []}) - {r.new_name for r in edits.rename}
+    return {d.tool for d in edits.drop if d.tool in needed and d.kept is None and _kept_tool(d, joined, dropped) is None}
+
+
 def _skip_target(unit: Unit, tool: str) -> str:
     ids = ", ".join((unit.request_ids + unit.form_ids + unit.action_ids)[:3])
     # the unit id too: in a unit of sister copies (#240) only it skips every copy
@@ -280,6 +290,19 @@ def _drop_covered(joined: _Joined, site_map: dict[str, Any], units: dict[str, Un
             f"covered by {c.cover}: every step of flow {c.flow_id}'s design is in {c.cover}, in order and on the "
             f"same routes, and {c.tool} does not submit or write on its own")})
     joined.review_notes = _retarget_notes(joined.review_notes, gone, set(joined.tool_unit))
+    _move_jobs(joined, {name: cover for name, (cover, _) in gone.items()})
+
+
+def _move_jobs(joined: _Joined, moved: dict[str, str | None]) -> None:
+    """#9: a main job whose tool left the draft goes to the tool `moved` says took its place (over more than one step:
+    dropped into b, b renamed). A name that says nothing stays, and job_errors reports it."""
+    for cover in joined.job_coverage or []:
+        name, seen = cover.get("tool"), set()
+        while name is not None and name not in joined.tool_unit and name not in seen:
+            seen.add(name)
+            name = moved.get(name)
+        if name in joined.tool_unit:
+            cover["tool"] = name
 
 
 def _names_tool(note: str, name: str) -> bool:
@@ -367,10 +390,11 @@ def _join_answers(runs: list[_UnitRun], edits: MergeEdits | None, units: dict[st
         joined.rescan_requests += answer.get("rescan_requests") or []
     if edits is None:
         return joined
-    dropped = {d.tool for d in edits.drop}
+    denied = _denied_drops(edits, joined)
+    dropped = {d.tool for d in edits.drop} - denied
     gone: dict[str, tuple[str | None, str]] = {}
     for drop in edits.drop:
-        if drop.tool not in joined.tool_unit:
+        if drop.tool not in joined.tool_unit or drop.tool in denied:
             continue
         dropped_tool = next(t for t in joined.tools if t["name"] == drop.tool)
         kept = _kept_tool(drop, joined, dropped)  # `kept`, or the one tool its reason names
@@ -395,24 +419,28 @@ def _join_answers(runs: list[_UnitRun], edits: MergeEdits | None, units: dict[st
     if edits.job_coverage is not None:
         joined.job_coverage = [c.model_dump(mode="json", exclude_none=True) for c in edits.job_coverage]
     targets = [r.new_name for r in edits.rename]
+    moved = {name: kept for name, (kept, _) in gone.items()}
     for rename in edits.rename:
         # A dropped tool's rename would hit the tool that took its name (#252).
         if (rename.tool in joined.tool_unit and rename.tool not in dropped and rename.new_name not in joined.tool_unit
                 and targets.count(rename.new_name) == 1):
             _rename(joined, rename.tool, rename.new_name, joined.review_notes)
+            moved[rename.tool] = rename.new_name
     # The tool that had the name is gone (a ticket site's draft kept only prepare_ticket_package_order_2).
     for new, name in given.items():
         if new in joined.tool_unit and new not in targets and name not in joined.tool_unit:
             _rename(joined, new, name, joined.review_notes)
             joined.skipped = [{**s, "reason": _rename_word(s["reason"], new, name)} for s in joined.skipped]
-            joined.job_coverage = joined.job_coverage and [
-                {**c, "tool": name} if c.get("tool") == new else c for c in joined.job_coverage]
+            moved[new] = name
+    _move_jobs(joined, moved)
     return joined
 
 
-def _follow_jobs(joined: _Joined, before: _Joined) -> None:
+def _follow_jobs(joined: _Joined, before: _Joined, edits: MergeEdits | None = None) -> None:
     """A repaired unit can give its tool another name; the merge step named the old one for a main job. The job goes to
-    the unit's one tool with the same action; without it the job keeps its error."""
+    the unit's one tool with the same action. When the repair left the tool out, it goes to the one tool the merge step
+    had dropped into it (that drop is not applied any more, so the copy is back, #9). Else the job keeps its error."""
+    first = {r.new_name: r.tool for r in edits.rename} if edits else {}
     signature = {t["name"]: _action_signature(t["action"]) for t in before.tools}
     for cover in joined.job_coverage or []:
         name = cover.get("tool")
@@ -422,6 +450,23 @@ def _follow_jobs(joined: _Joined, before: _Joined) -> None:
                 and _action_signature(t["action"]) == signature[name]]
         if len(same) == 1:
             cover["tool"] = same[0]["name"]
+            continue
+        # only a drop that was applied: code refused the others, because the two tools do not do the same
+        copies = {d.tool for d in edits.drop if d.kept in (name, first.get(name, name)) and d.tool in joined.tool_unit
+                  and d.tool not in before.tool_unit} if edits else set()
+        if len(copies) == 1:
+            cover["tool"] = copies.pop()
+
+
+def _take_jobs(joined: _Joined, answer: MergeEdits, names: set[str], jobs: list[str]) -> None:
+    """The model's new entries for the main `jobs` with an error: no entry, two entries, or a tool that is not in the
+    draft (`names`). A good entry stays. A new one that names no tool of the draft, or a job answered twice, is not taken."""
+    old = joined.job_coverage or []
+    count, answered = Counter(c["job"] for c in old), Counter(c.job for c in answer.job_coverage or [])
+    good = {c["job"] for c in old if count[c["job"]] == 1 and ("tool" not in c or c["tool"] in names)}
+    new = {c.job: c.model_dump(mode="json", exclude_none=True) for c in answer.job_coverage or []
+           if c.job in jobs and c.job not in good and answered[c.job] == 1 and (c.skip or c.tool in names)}
+    joined.job_coverage = [c for c in old if c["job"] not in new] + list(new.values())
 
 
 def _merge_table(joined: _Joined, site_map: dict[str, Any]) -> str:
@@ -485,7 +530,10 @@ def merge_errors(edits: MergeEdits, joined: _Joined, site_map: dict[str, Any]) -
     names = set(joined.tool_unit)
     errors = [f"drop {d.tool}: no tool has this name; use the tool name after 'tool', not the unit id"
               for d in edits.drop if d.tool not in names]
-    dropped = {d.tool for d in edits.drop}
+    denied = _denied_drops(edits, joined) & names
+    errors += [f"drop {name}: this answer also keeps it (a main job or another drop's `kept` names it); leave the drop out, "
+               "or name the tool that stays in `kept`" for name in sorted(denied)]
+    dropped = {d.tool for d in edits.drop} - denied
     errors += [f"drop {d.tool}: kept {d.kept} is not a tool that stays" for d in edits.drop
                if d.tool in names and d.kept is not None and (d.kept not in names or d.kept in dropped)]
     # #614: the tool that stays must be as strict as the one it replaces (a design's approval floor)
@@ -533,8 +581,11 @@ def merge_job_errors(edits: MergeEdits, joined: _Joined, site_map: dict[str, Any
         if r.tool not in dropped:  # _join_answers skips a dropped tool's rename
             renamed.setdefault(r.tool, r.new_name)  # and applies a tool's first rename only
     names = [renamed.get(n, n) for n in joined.tool_unit if n not in dropped]
-    result = {"manifest": {"tools": [{"name": n} for n in names]}, "scan": {},
-              "job_coverage": [c.model_dump(mode="json", exclude_none=True) for c in edits.job_coverage or []]}
+    kept = {d.tool: k["name"] for d in edits.drop if d.tool in joined.tool_unit and (k := _kept_tool(d, joined, dropped))}
+    after = _Joined(tool_unit=dict.fromkeys(names, ""),
+                    job_coverage=[c.model_dump(mode="json", exclude_none=True) for c in edits.job_coverage or []])
+    _move_jobs(after, kept | renamed)  # as _join_answers does: a job on a dropped or an old name needs no repair
+    result = {"manifest": {"tools": [{"name": n} for n in names]}, "scan": {}, "job_coverage": after.job_coverage}
     return job_errors(result, site_map)
 
 
@@ -693,11 +744,11 @@ def run_units_agent(
         merge_check = ValidateDraft(site_map, name, max_repairs, prompt_caching,
                                     check=lambda edits: merge_errors(edits, joined, site_map) + merge_job_errors(edits, joined, site_map),
                                     answer_tool=MergeEdits.__name__)
-        agent = create_agent(llm, [], system_prompt=MERGE_PROMPT, response_format=ToolStrategy(MergeEdits),
-                             middleware=[*caching(), merge_check])
+        merge_agent = create_agent(llm, [], system_prompt=MERGE_PROMPT, response_format=ToolStrategy(MergeEdits),
+                                   middleware=[*caching(), merge_check])
         try:
             state, sections["merge"] = run_to_answer(
-                agent, [HumanMessage(content=_merge_table(joined, site_map))], SHORT_RECURSION_LIMIT,
+                merge_agent, [HumanMessage(content=_merge_table(joined, site_map))], SHORT_RECURSION_LIMIT,
                 answer_tool=MergeEdits.__name__, what="edits")
             edits = state["structured_response"]
             merge_repairs = state.get("repairs", 0)
@@ -710,8 +761,11 @@ def run_units_agent(
             merge_note = [f"merge step failed ({exc}); duplicates were not checked by a model"]
 
     # 5. Check the whole draft; errors go back to the unit that can fix them, once.
+    def whole(joined: _Joined) -> dict[str, Any]:
+        return _with_scan(_whole_draft(joined, site_map, index.origin), site_map, name, _token_usage([], prompt_caching))
+
     def check_all(joined: _Joined) -> list[str]:
-        doc = _with_scan(_whole_draft(joined, site_map, index.origin), site_map, name, _token_usage([], prompt_caching))
+        doc = whole(joined)
         failed = [f"scan-result: unit {r.unit.id} ({r.unit.label}) failed: {r.error}" for r in runs if r.answer is None]
         return validate_scan_result(doc, site_map) + failed
 
@@ -746,9 +800,29 @@ def run_units_agent(
         if repaired:
             before = joined
             joined = _join(runs, edits, units_by_id, site_map)
-            _follow_jobs(joined, before)
+            _follow_jobs(joined, before, edits)
             joined.review_notes += merge_note
             errors = check_all(joined)
+        # #9: a main job whose tool is gone: the merge step's model names another tool or a skip, once. Code never guesses.
+        doc = whole(joined)
+        if edits is not None and (lost := job_errors(doc, site_map)):
+            by_code = [f"- tool {t['name']} (made by code): {t['description'][:100]}" for t in doc["manifest"]["tools"]
+                       if t["name"] not in joined.tool_unit]
+            message = HumanMessage(content="Your edits are applied, and the tools changed after that. Now only `job_coverage` "
+                                           "counts: leave the other lists empty, and give each main job below a tool of this "
+                                           "list, or a skip that says why no tool does it. Wrong now:\n- "
+                                           + "\n- ".join(lost) + "\n\n" + "\n".join([*by_code, _merge_table(joined, site_map)]))
+            merge_repairs += 1
+            try:
+                state, sections["merge"] = run_to_answer(
+                    merge_agent, [*sections["merge"], message], SHORT_RECURSION_LIMIT,
+                    answer_tool=MergeEdits.__name__, what="edits", repairs=max_repairs)
+                _take_jobs(joined, state["structured_response"], {t["name"] for t in doc["manifest"]["tools"]}, main_jobs(site_map))
+                errors = check_all(joined)
+            except AgentError as exc:
+                if _is_provider_error(exc):
+                    raise fatal(exc, "merge") from exc
+                sections["merge"] = exc.messages
 
     all_messages = [m for msgs in sections.values() for m in msgs]
     usage = _token_usage(all_messages, prompt_caching)
