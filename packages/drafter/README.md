@@ -1039,6 +1039,16 @@ A site map file named `prompt`, `site` or `finish` must be given as `./prompt` t
 Good: the agent gets the same instructions, read tools and checks as a model in key mode. Bad: agent mode is the
 single flow only (not `--flow units`), and the review cannot show what the drafting cost.
 
+How good is an agent mode draft? One small comparison (#5, 2026-12-30): a local library site with a book list, a book
+page and a reservation form, one run each, from the same site map. Read it as an example, not as a score: the site is
+tiny, the models differ, and the coding agent already knew this project.
+
+| Draft | Tools | Validation errors | What differs |
+|---|---|---|---|
+| Agent mode (Claude Code) | 3 | 0, after 2 `finish` runs with errors | one tool for each job; `genre` lists its 3 values |
+| `--flow units` (`gpt-6-luna`) | 4 | 0 | a second search tool that uses the form; `genre` of the first one is free text |
+| `--flow single` (`gpt-6-luna`) | 4 | 1 | a second search tool that uses the form and asks "Allow?" for a search |
+
 Code: `agent_mode.py`; `read_site_map` and `save_draft` in `cli.py` and `final_draft` in `agent.py` (key mode uses
 them too). Tests: `tests/test_agent_mode.py` (also: each `webmcp-forge-draft` command of the skill runs, with a scripted model in place of every model, and `finish`
 gives the same draft as key mode for the same answer, but for `token_usage`).
