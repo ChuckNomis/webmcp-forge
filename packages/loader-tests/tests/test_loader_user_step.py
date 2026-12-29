@@ -155,7 +155,7 @@ def test_a_marked_step_is_refused_before_any_step_runs(loader_page):
 def test_steps_without_a_mark_still_run(loader_page):
     page, out = run_dom(loader_page, [step("fill", "#free", "hello"), step("click", "#free-btn"), step("open", "#more")])
 
-    assert out == {"ok": True, "steps": 3}
+    assert out == {"ok": True, "steps": 3, "source": "site", "untrusted": True, "data": {"page_changes": ["text"]}}
     assert value(page, "#free") == "hello" and clicks(page) == ["free-btn"]
 
 

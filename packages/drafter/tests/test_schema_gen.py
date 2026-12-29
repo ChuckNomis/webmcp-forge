@@ -113,11 +113,11 @@ def test_template_keys_are_dotted_leaf_paths_with_their_values():
 
 def test_path_param_named_from_previous_segment():
     inp, tpl = base_tool(req("GET", "http://h/api/room/1", "/api/room/{id}"))
-    assert tpl["path"] == "/api/room/{{roomid}}"
-    assert inp["properties"]["roomid"]["type"] == "integer"
-    assert inp["required"] == ["roomid"]
+    assert tpl["path"] == "/api/room/{{room_id}}"
+    assert inp["properties"]["room_id"]["type"] == "integer"
+    assert inp["required"] == ["room_id"]
     inp2, tpl2 = base_tool(req("GET", "http://h/api/report/room/1", "/api/report/room/{id}"))
-    assert tpl2["path"] == "/api/report/room/{{roomid}}"
+    assert tpl2["path"] == "/api/report/room/{{room_id}}"
 
 
 def test_slug_segment_is_one_string_param():
@@ -130,17 +130,17 @@ def test_slug_segment_is_one_string_param():
 def test_id_with_an_ending_keeps_the_ending_in_the_path():
     # #160: /products/<handle>.js is Shopify's JSON; without the ending the tool fetched the HTML page
     inp, tpl = base_tool(req("GET", "http://h/products/1234567890123.js", "/products/{id}.js"))
-    assert tpl["path"] == "/products/{{productsid}}.js"
-    assert inp["properties"]["productsid"]["type"] == "integer"
-    assert inp["required"] == ["productsid"]
+    assert tpl["path"] == "/products/{{product_id}}.js"
+    assert inp["properties"]["product_id"]["type"] == "integer"
+    assert inp["required"] == ["product_id"]
     inp2, tpl2 = base_tool(req("GET", "http://h/api/abc12345xyz.json", "/api/{id}.json"))
-    assert tpl2["path"] == "/api/{{apiid}}.json"
-    assert inp2["properties"]["apiid"]["type"] == "string"
+    assert tpl2["path"] == "/api/{{api_id}}.json"
+    assert inp2["properties"]["api_id"]["type"] == "string"
 
 
 def test_non_numeric_path_param_is_string():
     inp, _ = base_tool(req("GET", "http://h/u/abc-def", "/u/{id}"))
-    assert inp["properties"]["uid"]["type"] == "string"
+    assert inp["properties"]["u_id"]["type"] == "string"
 
 
 def test_query_keys_become_string_properties():
@@ -172,14 +172,14 @@ def test_example_create_booking_matches_base():
 
 def test_query_key_clash_gets_a_prefix():
     """A path input, a query key and body leaves with one name never share one input."""
-    inp, tpl = base_tool(req("POST", "http://h/api/room/1?roomid=2", "/api/room/{id}",
-                             {"roomid": 4, "stay": {"roomid": 5}}, query={"roomid": ["2"]}))
-    assert set(inp["properties"]) == {"roomid", "query_roomid", "body_roomid", "stay_roomid"}
-    assert inp["properties"]["roomid"]["type"] == "integer"
-    assert inp["properties"]["query_roomid"] == {"type": "string"}
-    assert tpl["path"] == "/api/room/{{roomid}}"
-    assert tpl["query"] == {"roomid": "{{query_roomid}}"}
-    assert tpl["body"] == {"roomid": "{{body_roomid}}", "stay": {"roomid": "{{stay_roomid}}"}}
+    inp, tpl = base_tool(req("POST", "http://h/api/room/1?room_id=2", "/api/room/{id}",
+                             {"room_id": 4, "stay": {"room_id": 5}}, query={"room_id": ["2"]}))
+    assert set(inp["properties"]) == {"room_id", "query_room_id", "body_room_id", "stay_room_id"}
+    assert inp["properties"]["room_id"]["type"] == "integer"
+    assert inp["properties"]["query_room_id"] == {"type": "string"}
+    assert tpl["path"] == "/api/room/{{room_id}}"
+    assert tpl["query"] == {"room_id": "{{query_room_id}}"}
+    assert tpl["body"] == {"room_id": "{{body_room_id}}", "stay": {"room_id": "{{stay_room_id}}"}}
 
 
 def test_query_keys_that_snake_case_to_one_name_get_two_inputs():

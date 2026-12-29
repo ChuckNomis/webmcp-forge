@@ -10,6 +10,7 @@ from webmcp_forge_schema.units import graphql_ops
 _NAME_RE = re.compile(r"^[a-z][a-z0-9]*(_[a-z0-9]+)*$")
 _TYPED = ("fill", "select", "check")
 _TYPES = ("api_call", "dom_simulation")
+_SEARCH_RE = re.compile(r"(search|find|filter|look_?up)(_|$)")   # the drafter refuses such a tool too (its _search_read_errors)
 
 
 def _writes(rec: FlowRecording) -> list[dict]:
@@ -69,6 +70,13 @@ def check_tool_design(design: dict, rec: FlowRecording, existing: list[dict],
             msgs.append("the flow only reads, so consequential must be false.")
         if kind != "dom_simulation":
             msgs.append("the flow only reads, so the type must be dom_simulation (extract steps).")
+
+    typed = [i for i, s in enumerate(rec.steps) if s["kind"] in _TYPED]
+    if (kind == "dom_simulation" and typed and _SEARCH_RE.match(name)
+            and not any(s["kind"] in ("extract", "click") or s.get("navigated_to") for s in rec.steps[typed[-1]:])):
+        msgs.append("the flow types or chooses, but it reads no results after that, so the tool gives the agent nothing: "
+                    "start a new flow, do the same steps, read the results with read_text (a list: every=true), "
+                    "then end it and propose the tool.")
 
     writes = _writes(rec)
     if writes and not design.get("consequential"):

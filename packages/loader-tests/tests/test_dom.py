@@ -145,16 +145,21 @@ def events(page, box: str) -> list[str]:
     return [e.split(":")[1] for e in page.evaluate("window.__events") if e.startswith(box + ":")]
 
 
+def changed(steps: int, *lines: str) -> dict:
+    """The answer of a tool whose steps brought these lines onto the page (#3)."""
+    return {"ok": True, "steps": steps, "source": "site", "untrusted": True, "data": {"page_changes": list(lines)}}
+
+
 def test_filling_fires_the_events_a_person_would(loader_page):
     """Into the box, the value, a key lifted, the change, and out of the box when the next step fills another box;
-    the last box stays entered (#39). No keydown: a page's own key handler (a phone mask) could act on a key that
+    the last box is left at the end, when nothing new shows (#3). No keydown: a page's own key handler (a phone mask) could act on a key that
     types nothing."""
     steps = [step("fill", "#checkin", "2030-01-01"), step("fill", "#checkout", "2030-01-03")]
     page = open_dom(loader_page, dom_tool(steps))
 
     run(page, steps)
 
-    assert page.evaluate("window.__events") == [f"checkin:{t}" for t in TYPED_IN + LEFT] + [f"checkout:{t}" for t in TYPED_IN]
+    assert page.evaluate("window.__events") == [f"checkin:{t}" for t in TYPED_IN + LEFT] + [f"checkout:{t}" for t in TYPED_IN + LEFT]
 
 
 def test_choosing_from_a_list_fires_no_key_event(loader_page):
@@ -214,16 +219,16 @@ def test_a_suggestion_list_the_page_closes_when_the_box_is_left_is_still_there_f
     steps = [step("fill", "#city", "{{city}}"), step("click", "#menu .option")]
     page = open_dom(loader_page, dom_tool(steps), body=SUGGEST_PAGE)
 
-    assert run(page, steps, {"city": "Tel"}) == {"ok": True, "steps": 2}
+    assert run(page, steps, {"city": "Tel"}) == changed(2, "Tel Aviv")
     assert page.evaluate("document.getElementById('chosen').textContent") == "Tel Aviv"
-    assert page.evaluate("window.__cityLeft") == 0           # the last box stays entered
+    assert page.evaluate("window.__cityLeft") == 1           # left at the end only, after the choice (#3)
 
 
 def test_a_box_kept_for_a_suggestion_is_left_when_the_next_box_is_filled(loader_page):
     steps = [step("fill", "#city", "{{city}}"), step("click", "#menu .option"), step("fill", "#street", "{{street}}")]
     page = open_dom(loader_page, dom_tool(steps), body=SUGGEST_PAGE)
 
-    assert run(page, steps, {"city": "Tel", "street": "Dizengoff"}) == {"ok": True, "steps": 3}
+    assert run(page, steps, {"city": "Tel", "street": "Dizengoff"}) == changed(3, "Tel Aviv")
     assert page.evaluate("document.getElementById('chosen').textContent") == "Tel Aviv"
     assert page.evaluate("window.__cityLeft") == 1
 
@@ -232,7 +237,7 @@ def test_a_box_kept_for_a_suggestion_is_left_before_a_click_on_a_button_that_was
     steps = [step("fill", "#city", "{{city}}"), step("click", "#menu .option"), step("click", "#send")]
     page = open_dom(loader_page, dom_tool(steps), body=SUGGEST_PAGE)
 
-    assert run(page, steps, {"city": "Tel"}) == {"ok": True, "steps": 3}
+    assert run(page, steps, {"city": "Tel"}) == changed(3, "Tel Aviv")
     assert page.evaluate("window.__leftAtSend") == 1
 
 
@@ -241,7 +246,7 @@ def test_a_suggestion_widget_that_clears_its_box_after_the_choice_is_not_named_a
     steps = [step("fill", "#city", "{{city}}"), step("click", "#menu .option"), step("fill", "#street", "{{street}}")]
     page = open_dom(loader_page, dom_tool(steps), body="<script>window.__clearOnChoice = true;</script>" + SUGGEST_PAGE)
 
-    assert run(page, steps, {"city": "Tel", "street": "Dizengoff"}) == {"ok": True, "steps": 3}
+    assert run(page, steps, {"city": "Tel", "street": "Dizengoff"}) == changed(3, "Tel Aviv")
     assert page.evaluate("document.getElementById('chosen').textContent") == "Tel Aviv"
 
 
@@ -260,7 +265,7 @@ def test_a_box_is_left_before_a_wait_when_the_next_step_that_acts_fills_another_
     steps = [step("fill", "#zip", "{{zip}}"), step("wait_for", "#status .loaded"), step("select", "#city", "{{city}}")]
     page = open_dom(loader_page, dom_tool(steps), body=ZIP_PAGE)
 
-    assert run(page, steps, {"zip": "52100", "city": "lakeside"}) == {"ok": True, "steps": 3}
+    assert run(page, steps, {"zip": "52100", "city": "lakeside"}) == changed(3, "Cities loaded")
     assert value(page, "#city") == "lakeside"
 
 
@@ -696,7 +701,7 @@ def test_wait_for_waits_until_the_element_appears(loader_page):
     steps = [step("click", "#search"), step("wait_for", ".room-card")]
     page = open_dom(loader_page, dom_tool(steps))
 
-    assert run(page, steps) == {"ok": True, "steps": 2}
+    assert run(page, steps) == changed(2, "Room 1", "Room 2", "Room 3")
     assert page.evaluate("document.querySelectorAll('.room-card').length") == 3
 
 
@@ -1262,7 +1267,7 @@ def test_a_box_that_a_click_opens_is_filled_once_it_is_there(loader_page):
     page = open_dom(loader_page, dom_tool(steps), body=TWINS, options={"fieldWaitMs": 2000, "waitForMs": 2000})
 
     out = run(page, [], {"q": "tax"})
-    assert out == {"ok": True, "steps": 3}
+    assert out == changed(3, "Search")
     assert clicks(page) == ["fake-shown", "go:tax"]
 
 

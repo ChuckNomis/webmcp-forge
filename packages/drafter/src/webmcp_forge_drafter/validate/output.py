@@ -6,7 +6,7 @@ import unicodedata
 from typing import Any
 
 from ..output_fields import branches, is_index, item_shapes, shape_at
-from .common import _PAGING_WORDS, _SECRET_WORDS, _key_words
+from .common import _PAGING_WORDS, _SECRET_WORDS, _key_words, _names
 
 # The keys whose value the loader hides (loader/src/05-secrets.js; a test keeps the two the same): such a field, or a
 # new name like that, would reach the agent only as "[secret]".
@@ -55,6 +55,26 @@ def _whole_list_errors(name: str, output: dict[str, Any], items: list[dict[str, 
     return [f"{name}: output field {new} ({path}) is a whole list, so each item keeps all its fields and the site's "
             f'names: use "from": "{source}" and pick the fields of one item (leave the page numbers out, and say in '
             "the description that an empty list means there are no more pages)"]
+
+
+def left_out_list_errors(name: str, action: dict[str, Any], shapes: list[dict[str, Any]], review_notes: list[str]) -> list[str]:
+    """#4: `from` names one list, and the answer has another list of objects next to it. Example: a comparison answers
+    {"items": [name, price], "rows": [each specification]}; a tool with "from": "items" lost every specification.
+    A review note that names the tool and the list says that leaving it out is meant (filters, a menu)."""
+    parent, _, key = str((action.get("output") or {}).get("from") or "").rpartition(".")
+    if not key or is_index(key):
+        return []
+    beside = [b for s in shapes for b in branches(shape_at(s, parent) if parent else s)]
+    lists = {k for b in beside for k, s in (b.get("properties") or {}).items()
+             if any(i.get("properties") for x in branches(s) for i in branches(x.get("items")))}
+    if key not in lists:
+        return []
+    whole = "at " + parent if parent else "of the whole answer (leave from out)"
+    return [f"{name}: output reads only the list {key}, and the answer also has the list {other} next to it, so the agent never "
+            f'gets it: read both {whole}, for example "fields": {{"{key}": "{key}", "{other}": "{other}"}}, or add a review '
+            f"note that names {name} and {other} and says why a visitor does not need it"
+            for other in sorted(lists - {key}) if not _is_secret(other)
+            and not any(_names(name, note) and _names(other, note) for note in review_notes)]
 
 
 def output_errors(name: str, action: dict[str, Any], shapes: list[dict[str, Any]], is_read: bool) -> list[str]:

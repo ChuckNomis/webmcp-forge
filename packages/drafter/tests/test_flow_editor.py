@@ -3388,6 +3388,9 @@ def test_a_slug_route_write_with_an_ending_in_the_tool_path_still_gets_the_floor
     (["0", "1", "2"], ["*Tickets*", "1", "2"], ["1", "2"]),
     (["0", "1", "2"], ["- Choose -", "1", "2"], ["1", "2"]),
     (["0", "1", "2"], ["בחר כמות", "1", "2"], ["1", "2"]),
+    (["", "1", "2"], ["בחר כמות", "1", "2"], ["1", "2"]),
+    (["", "1", "2"], ["", "1", "2"], ["1", "2"]),
+    (["", "1", "2"], ["All sizes", "1", "2"], ["", "1", "2"]),
     *((["0", "1", "2"], [real, "1", "2"], ["0", "1", "2"])
       for real in ("No children", " No children", "- None -", "$0 (free)", "Pick up at store", "Selected none")),
     (["0", "1", "2"], ["0", "1", "2"], ["0", "1", "2"]),
@@ -3398,3 +3401,45 @@ def test_an_empty_first_quantity_is_no_option(options, labels, kept):
     for schema in ({}, {"enum": list(options)}):
         _fix_input("prepare_order", "quantity", schema, *found, add=True)
         assert schema["enum"] == kept
+
+
+@pytest.mark.parametrize("change, kind", [({}, "array"), ({"default": True}, "boolean"), ({"type": "string"}, "string")])
+def test_select_options_make_a_yes_no_consent_box_the_list_the_loader_needs(change, kind):
+    from webmcp_forge_drafter.select_options import fill_select_options
+    box = {"name": "spam", "type": "checkbox", "options": ["on"], "css_selector": "#spam"}
+    site_map = {"pages": [], "forms": [{"id": "f1", "page_id": "p1", "css_selector": "#f", "fields": [box]}]}
+    schema = {"type": "boolean", "description": "Whether you agree to messages; true checks the box."} | change
+    tool = {"name": "prepare", "input_schema": {"type": "object", "properties": {"consent": schema}}, "action": {
+        "type": "dom_simulation", "steps": [{"op": "select", "selector": '#f [name="spam"]', "value": "{{consent}}"}]}}
+    fill_select_options([tool], site_map)
+    assert schema["type"] == kind
+    if kind == "array":
+        assert schema["items"] == {"type": "string", "enum": ["on"]}
+        assert schema["description"] == 'Whether you agree to messages. Give ["on"] for yes, [] for no.'
+
+
+@pytest.mark.parametrize("other, enum", [(["", "070", "075"], ["070", "075"]), (["", "070"], None)])
+def test_select_options_come_from_the_scanned_field_when_no_step_was_recorded(other, enum):
+    from webmcp_forge_drafter.select_options import fill_select_options
+    def form(fid, options):
+        return {"id": fid, "page_id": "p1", "css_selector": "#f", "fields": [{
+            "name": "showroom", "type": "select", "css_selector": "#f select", "options": options,
+            "option_labels": ["Choose a showroom", "Azor", "Jerusalem"][:len(options)]}]}
+    site_map = {"pages": [{"id": "p1", "route_template": "/", "url": "https://example.com/"}],
+                "forms": [form("f1", ["", "070", "075"]), form("f2", other)]}
+    schema = {"type": "string", "description": "Showroom code, for example 070 for Azor."}
+    tool = {"name": "prepare", "input_schema": {"type": "object", "properties": {"showroom": schema}}, "action": {
+        "type": "dom_simulation", "steps": [{"op": "select", "selector": "#f select", "value": "{{showroom}}"}]}}
+    fill_select_options([tool], site_map)
+    assert schema.get("enum") == enum and ("075 = Jerusalem" in schema["description"]) is bool(enum)
+
+
+def test_select_options_leave_a_yes_no_input_on_two_boxes_with_one_value():
+    from webmcp_forge_drafter.select_options import fill_select_options
+    boxes = [{"name": "spam", "type": "checkbox", "options": ["on"], "css_selector": f"#spam{i}"} for i in (1, 2)]
+    site_map = {"pages": [], "forms": [{"id": "f1", "page_id": "p1", "css_selector": "#f", "fields": boxes}]}
+    schema = {"type": "boolean", "description": "Whether you agree."}
+    tool = {"name": "prepare", "input_schema": {"type": "object", "properties": {"consent": schema}}, "action": {
+        "type": "dom_simulation", "steps": [{"op": "select", "selector": '#f [name="spam"]', "value": "{{consent}}"}]}}
+    fill_select_options([tool], site_map)
+    assert schema["type"] == "boolean"  # ["on"] would check both boxes

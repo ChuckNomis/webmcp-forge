@@ -556,17 +556,17 @@ def test_an_id_with_an_ending_must_keep_the_ending(example_result, site_map):
     from webmcp_forge_drafter.schema_gen import base_tool
     sm = with_get_request(site_map, "/products/1234567890123.js")
     input_schema, template = base_tool(next(r for r in sm["requests"] if r["id"] == "r10"))
-    assert template["path"] == "/products/{{productsid}}.js"
+    assert template["path"] == "/products/{{product_id}}.js"
     t = tool(example_result, "get_room")
     t["action"]["request"]["path"] = template["path"]
     t["input_schema"] = input_schema
     assert not any("not observed" in e for e in validate_scan_result(example_result, sm))
-    t["action"]["request"]["path"] = "/products/{{productsid}}"
-    assert ("get_room: path /products/{{productsid}} drops or changes the file ending .js of the "
-            "recorded route /products/{id}.js; write /products/{{productsid}}.js"
+    t["action"]["request"]["path"] = "/products/{{product_id}}"
+    assert ("get_room: path /products/{{product_id}} drops or changes the file ending .js of the "
+            "recorded route /products/{id}.js; write /products/{{product_id}}.js"
             ) in validate_scan_result(example_result, sm)
     # Round 2 of the review: extra text before the ending is not the recorded endpoint either.
-    t["action"]["request"]["path"] = "/products/{{productsid}}.min.js"
+    t["action"]["request"]["path"] = "/products/{{product_id}}.min.js"
     assert any("drops or changes the file ending .js" in e for e in validate_scan_result(example_result, sm))
 
 
@@ -574,11 +574,11 @@ def test_a_path_may_not_add_an_ending_nobody_recorded(example_result, site_map):
     """Review round 2: only the page /products/1 was recorded; /products/{{x}}.js was never seen."""
     sm = with_get_request(site_map, "/products/1234567890123")
     t = tool(example_result, "get_room")
-    t["action"]["request"]["path"] = "/products/{{productsid}}.js"
-    t["input_schema"] = {"type": "object", "properties": {"productsid": {"type": "integer"}},
-                         "required": ["productsid"], "additionalProperties": False}
-    assert ("get_room: path /products/{{productsid}}.js adds the file ending .js of the recorded route "
-            "/products/{id}; write /products/{{productsid}}") in validate_scan_result(example_result, sm)
+    t["action"]["request"]["path"] = "/products/{{product_id}}.js"
+    t["input_schema"] = {"type": "object", "properties": {"product_id": {"type": "integer"}},
+                         "required": ["product_id"], "additionalProperties": False}
+    assert ("get_room: path /products/{{product_id}}.js adds the file ending .js of the recorded route "
+            "/products/{id}; write /products/{{product_id}}") in validate_scan_result(example_result, sm)
 
 
 def test_the_ending_message_names_the_real_ending(example_result, site_map):
@@ -595,9 +595,9 @@ def test_a_route_without_the_ending_also_recorded_lets_the_path_drop_it(example_
     sm = with_get_request(sm, "/products/1234567890123")
     sm["requests"][-1]["id"] = "r11"
     t = tool(example_result, "get_room")
-    t["action"]["request"]["path"] = "/products/{{productsid}}"
-    t["input_schema"] = {"type": "object", "properties": {"productsid": {"type": "integer"}},
-                         "required": ["productsid"], "additionalProperties": False}
+    t["action"]["request"]["path"] = "/products/{{product_id}}"
+    t["input_schema"] = {"type": "object", "properties": {"product_id": {"type": "integer"}},
+                         "required": ["product_id"], "additionalProperties": False}
     assert not any("file ending" in e for e in validate_scan_result(example_result, sm))
 
 
@@ -3879,8 +3879,8 @@ def test_a_trailing_dot_path_matches_the_same_path_in_a_skip(example_result):
 
 def test_norm_keeps_one_ids_file_ending_but_not_a_slug_route():
     from webmcp_forge_drafter.validate import _norm
-    assert _norm("/products/{id}.js") == _norm("/products/{{productsid}}.js") == "/products/{}.js"
-    assert _norm("/products/{id}") == _norm("/products/{{productsid}}") == "/products/{}"
+    assert _norm("/products/{id}.js") == _norm("/products/{{product_id}}.js") == "/products/{}.js"
+    assert _norm("/products/{id}") == _norm("/products/{{product_id}}") == "/products/{}"
     assert _norm("/products/{id}.js") != _norm("/products/{id}")
     assert _norm("/p/{id}-{slug}.html") == _norm("/p/{{p_slug}}") == "/p/{}"  # a slug route stays one {}
     assert _norm("/products/{{x}}.min.js") == "/products/{}"  # not one input plus an ending
@@ -3890,9 +3890,9 @@ def test_norm_keeps_one_ids_file_ending_but_not_a_slug_route():
 def test_coverage_does_not_count_the_page_tool_for_the_json_route(example_result, site_map):
     sm = with_get_request(site_map, "/products/1234567890123.js")
     t = tool(example_result, "get_room")
-    t["action"]["request"]["path"] = "/products/{{productsid}}"  # the HTML page, not r10
+    t["action"]["request"]["path"] = "/products/{{product_id}}"  # the HTML page, not r10
     assert any("r10" in e for e in coverage_errors(example_result, sm))
-    t["action"]["request"]["path"] = "/products/{{productsid}}.js"
+    t["action"]["request"]["path"] = "/products/{{product_id}}.js"
     assert not any("r10" in e for e in coverage_errors(example_result, sm))
 
 
@@ -3929,7 +3929,7 @@ def test_the_method_is_taken_from_the_route_with_the_same_ending(example_result,
     sm = with_get_request(sm, "/products/1234567890123")
     sm["requests"][-1].update(id="r11", method="POST")
     t = tool(example_result, "get_room")
-    t["action"]["request"].update(path="/products/{{productsid}}.js", method="POST")
+    t["action"]["request"].update(path="/products/{{product_id}}.js", method="POST")
     assert any("method POST not observed" in e for e in validate_scan_result(example_result, sm))
 
 
@@ -4255,3 +4255,123 @@ def test_a_required_box_in_a_group_is_asked_for_as_a_list(example_result, site_m
               if "but not its required field" in e}
     assert 'select #f [name="spam"] with an input of type array of strings, items enum ["on"], for example ["on"]' in errors["spam"]
     assert "(with an input for it)" in errors["phone"]
+
+
+def _without_phone(tiers_pair, **field):
+    """submit_contact_form with no phone input, on a phone field whose HTML has no `required`."""
+    result, sm = tiers_pair
+    phone = sm["forms"][0]["fields"][2]
+    phone.update({"required": False} | field)
+    t = tool(result, "submit_contact_form")
+    del t["action"]["fields"]["phone"]
+    del t["input_schema"]["properties"]["phone"]
+    t["input_schema"]["required"].remove("phone")
+    return result, sm
+
+
+def _asks_for_phone(result, sm):
+    return any(e.startswith("submit_contact_form: required form field phone is not mapped") for e in validate_scan_result(result, sm))
+
+
+@pytest.mark.parametrize("field, asked", [
+    ({}, False),
+    ({"label": "*Phone"}, True),
+    ({"placeholder": "Phone *"}, True),
+    ({"label": "Phone** see the note below"}, False),
+    ({"label": "Phone**"}, False),
+    ({"label": "*Phone (optional)"}, False),
+    ({"type": "select", "options": ["", "066"], "option_labels": ["*Choose a branch", "Riverton"]}, True),
+    ({"type": "select", "options": ["", "066"], "option_labels": ["Choose a branch", "Riverton"]}, True),  # a sign: a note frees it
+    ({"type": "select", "options": ["066", "070"], "option_labels": ["Riverton", "Lakeside"]}, False),  # has a choice already
+    ({"type": "select", "options": [""], "option_labels": ["Choose a branch"]}, True),  # the page fills it later
+    ({"label": "*Phone", "css_selector": None}, False),  # no tool can fill it
+])
+def test_a_field_only_the_pages_code_asks_for_needs_an_input(tiers_pair, field, asked):
+    result, sm = _without_phone(tiers_pair, **field)
+    assert _asks_for_phone(result, sm) is asked
+
+
+def test_a_call_that_only_gets_the_choices_of_a_form_does_not_send_it():
+    """The branch list of a contact form: `val=27` is a choice of its subject list, not the message."""
+    from webmcp_forge_drafter.validate.coverage import _api_call_submits
+    form = {"id": "f1", "submitted": False, "fields": [
+        {"name": "phone", "type": "tel"}, {"name": "subject", "type": "select", "options": ["", "27"]}]}
+    lists = {"r1": {"id": "r1", "method": "POST", "path_template": "/branches.php", "request_body_sample": "val=27",
+                    "content_type": "application/x-www-form-urlencoded"}}
+    call = {"method": "POST", "path": "/branches.php", "body": {"val": "{{subject}}"}}
+    assert not _api_call_submits(call, form, "https://example.com/contact/", lists)
+    assert _api_call_submits(call | {"body": {"phone": "{{phone}}"}}, form, "https://example.com/contact/", lists)
+    # the same key was also sent with a value that is no choice of the list: that one may be the Send
+    both = lists | {"r2": lists["r1"] | {"id": "r2", "request_body_sample": "val=other"}}
+    assert _api_call_submits(call, form, "https://example.com/contact/", both)
+    # a list request to another host says nothing about a call to the site
+    away = {"r1": lists["r1"] | {"url": "https://lists.example.net/branches.php"}}
+    assert _api_call_submits(call, form, "https://example.com/contact/", away)
+
+
+@pytest.mark.parametrize("cites", ["f91", "f92"])  # a wrong citation does not hide the missing field
+def test_two_forms_of_a_page_with_the_same_labels_are_not_one(example_result, site_map, cites):
+    """A step recorded in the footer form also linked, by its label, to the popup form, which the tool never fills."""
+    from webmcp_forge_drafter.validate.files import _covers_page
+    fields = [{"name": n, "type": t, "label": f"*{n}", "required": True, "options": [], "constraints": {}} for n, t in
+              (("name", "text"), ("phone", "tel"), ("email", "email"))]
+    base = {"page_id": "p1", "native": True, "method": "post", "action": "/x", "kind_hint": "contact", "risk": "mutating",
+            "submitted": False}
+    for fid in ("f91", "f92"):
+        site_map["forms"].append(base | {"id": fid, "selector": f"#{fid}", "css_selector": f"#{fid}", "submit_selector": None,
+                                         "submit_css_selector": f"#{fid} button", "fields": [
+                                             f | {"css_selector": f"#{fid} [name={f['name']}]", "selector": f"#{fid} [name={f['name']}]"}
+                                             for f in copy.deepcopy(fields)]})
+    site_map["steps"] = [{"id": f"s{i}", "page_id": "p1", "kind": "fill", "selector": f"#f91 > input:nth-of-type({i})",
+                          "css_selector": f"#f91 > input:nth-of-type({i})", "label": f"*{n}", "value": "x", "request_ids": [],
+                          "navigated_to": None} for i, n in enumerate(("name", "phone"), 1)]
+    tool = copy.deepcopy(example_result["manifest"]["tools"][0])
+    tool.update({"name": "prepare_visit", "consequential": True, "requires_end_user_approval": True, "action": {"type": "dom_simulation", "steps": [
+        {"op": "fill", "selector": f"#f91 > input:nth-of-type({i})", "value": "{{x}}"} for i in (1, 2)]}})
+    tool.pop("available_on", None)
+    example_result["manifest"]["tools"].append(tool)
+    example_result["evidence"]["prepare_visit"] = {"page_ids": ["p1"], "form_ids": [cites], "action_ids": [], "request_ids": [],
+                                                   "tier_reason": "x", "confidence": 0.9}
+    errors = [e for e in validate_scan_result(example_result, site_map) if "but not its required field" in e]
+    assert len(errors) == 1 and "form f91" in errors[0] and "email" in errors[0]
+    # the own route of a scanned page is not a page of a template that has the same shape
+    exact = {"/ride-school", "/{id}-{slug}"}
+    assert not _covers_page("/ride-school/", "/{id}-{slug}/", exact) and _covers_page("/ride-school/", "/ride-school/", exact)
+    assert _covers_page("/5-reasons/", "/{id}-{slug}/", exact)
+
+
+def test_the_own_url_of_a_page_with_a_template_route_reaches_its_forms(tiers_pair):
+    """An old map: the page's route is a template, the tool names the page by its own address."""
+    result, sm = tiers_pair
+    _with_cv_field(sm, required=True)
+    sm["pages"][0].update(url="http://localhost:3003/about-us", route_template="/{slug}")
+    sm["forms"][0]["submit_css_selector"] = "#send"
+    sm["steps"] = [{"id": "s1", "page_id": "p1", "kind": "click", "css_selector": "#send", "selector": "#send",
+                    "label": "Send", "value": "", "request_ids": [], "navigated_to": None}]
+    _send_tool(result, ["/about-us"], ["f1"])
+    assert (f"send_form: step click #send submits form f1, whose required field cv is a file upload; {FILE_HINT}"
+            in validate_scan_result(result, sm))
+
+
+def test_a_field_required_in_a_copy_of_the_form_needs_an_input(tiers_pair):
+    """A consent box was `required` on the contact page only; the branch pages' copy of the form refused the send too."""
+    result, sm = _without_phone(tiers_pair)
+    form = sm["forms"][0]
+    assert form["submit_css_selector"]
+    other = copy.deepcopy(form) | {"id": "f77"}
+    other["fields"][2]["required"] = True
+    sm["forms"].append(other)
+    assert _asks_for_phone(result, sm)
+    result["review_notes"].append("submit_contact_form leaves phone out: this page sends the form without it.")
+    assert not _asks_for_phone(result, sm)  # another page's rule is a sign, no proof
+    result["review_notes"].pop()
+    other["submit_css_selector"] = "#another-send"  # another form
+    assert not _asks_for_phone(result, sm)
+
+
+def test_an_input_on_a_list_the_page_fills_later_is_clean(tiers_pair):
+    result, sm = tiers_pair
+    sm["forms"][0]["fields"][2].update(required=False, type="select", options=[""], option_labels=["Choose a branch"])
+    schema = tool(result, "submit_contact_form")["input_schema"]["properties"]
+    schema["phone"] = {"type": "string", "description": "The branch code."}
+    assert [e for e in validate_scan_result(result, sm) if e.startswith("submit_contact_form:")] == []

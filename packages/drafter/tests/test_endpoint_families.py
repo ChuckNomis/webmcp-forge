@@ -118,20 +118,18 @@ def test_get_request_of_a_member_shows_the_family_template(site_map):
     """The model saw only /api/room/single, wrote {{room_kind}}, and the validator wanted roomid."""
     _family(site_map, KINDS)
     doc = SiteIndex(site_map).get_request("r3-single")
-    assert doc["family_request_template"]["path"] == "/api/room/{{roomid}}"
-    assert list(doc["family_input_schema"]["properties"]) == ["roomid"]
+    assert doc["family_request_template"]["path"] == "/api/room/{{room_id}}"
+    assert list(doc["family_input_schema"]["properties"]) == ["room_id"]
 
 
 def test_a_wrong_input_name_is_told_the_recorded_names(pair):
     res, sm = pair
     tool = next(t for t in res["manifest"]["tools"] if t["name"] == "get_room")
-    tool["action"]["request"]["path"] = "/api/room/{{room_kind}}"
-    tool["input_schema"]["properties"] = {"room_kind": {"type": "string", "description": "Room kind"}}
-    tool["input_schema"]["required"] = ["room_kind"]
-    assert "get_room: room_kind: not in recorded request (its inputs: roomid)" in validate_scan_result(res, sm)
+    tool["input_schema"]["properties"]["room_kind"] = {"type": "string", "description": "Room kind"}   # not in the path (#3)
+    assert "get_room: room_kind: not in recorded request (its inputs: room_id)" in validate_scan_result(res, sm)
 
 
 def test_the_family_schema_takes_a_word_when_one_member_is_a_number(site_map):
     """Codex review: /api/room/123 alone gives an integer, but the validator wants the string the words need."""
     _family(site_map, ("single", "double", "123"))
-    assert SiteIndex(site_map).get_request("r3-123")["family_input_schema"]["properties"]["roomid"]["type"] == "string"
+    assert SiteIndex(site_map).get_request("r3-123")["family_input_schema"]["properties"]["room_id"]["type"] == "string"

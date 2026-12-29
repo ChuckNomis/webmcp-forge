@@ -241,8 +241,18 @@ def test_a_drop_into_a_form_tool_that_fills_more_fields_is_sent_back_and_never_a
     assert next(t for t in joined.tools if t["name"] == "send_contact_inquiry")["available_on"] == ["/contact/"]
 
 
-def test_a_drop_into_a_form_tool_that_fills_no_more_fields_is_applied():
+def test_a_drop_that_loses_a_field_is_sent_back_and_never_applied():
+    """The contact page's tool went into the branch pages' tool: no topic and no branch any more."""
     units, runs = _contact_runs()
+    edits = MergeEdits(drop=[{"tool": "send_contact_inquiry", "reason": "same form", "kept": "contact_outlet"}])
+    errors = merge_errors(edits, _join_answers(runs, None, units), {})
+    assert len(errors) == 1 and 'it fills [name="subject"], which contact_outlet does not fill' in errors[0]
+    assert "send_contact_inquiry" in _join_answers(runs, edits, units).tool_unit
+
+
+def test_a_drop_into_a_form_tool_that_fills_the_same_fields_is_applied():
+    units, runs = _contact_runs()
+    runs[1].answer["tools"][0]["action"]["fields"]["subject"] = '[name="subject"]'
     edits = MergeEdits(drop=[{"tool": "send_contact_inquiry", "reason": "same form", "kept": "contact_outlet"}])
     assert merge_errors(edits, _join_answers(runs, None, units), {}) == []
     assert "send_contact_inquiry" not in _join_answers(runs, edits, units).tool_unit

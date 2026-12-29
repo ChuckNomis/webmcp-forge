@@ -72,6 +72,7 @@ uv run webmcp-forge-publish build-loader --check      # write nothing; exit 1 if
   | `09-bridge.js` | The `bridge_call` executor |
   | `10-form.js` | The `declarative_form` executor |
   | `11-dom.js` | The `dom_simulation` executor, the preflight (#213), and the table `EXECUTORS` |
+  | `11a-page-changes.js` | What a DOM or form tool changed on the page: `page_changes` and `page_errors` (#3) |
   | `12-input-check.js` | The input check against `input_schema` (#32, #229), `onlyReads`, `toolAnnotations` |
   | `13-limits.js` | How often tools may run (#125) |
   | `14-tool.js` | `toWebMcpTool`: the `outputSchema` (#678) and `execute()` |
@@ -341,6 +342,75 @@ page. HTML more than 64 levels deep in a picked object stays.
 
 Each row of the table has a test. `test_the_answer_is_less_than_half` measures 100 invented shows.
 
+## What a form tool answers (`tests/test_page_changes.py`, #3)
+
+Example: a contact form had no branch. The tool answered `submitted: true` while the page wrote "Branch is a required
+field", so the agent told the person that the message was sent. Now the answer has that text:
+
+```json
+{"ok": true, "submitted": true, "filled": ["name"], "source": "site", "untrusted": true,
+ "data": {"page_changes": ["Branch is a required field"]}}
+```
+
+`submitToPage` in `10-form.js` submits the form at once, so the page's own code hears the submit one time:
+
+| What the page's code does | What the tool does |
+|---|---|
+| It takes the form (`preventDefault`, as most frameworks do) | It waits for new text (10 s at most, `changeWaitMs`) and answers with `page_changes` and `page_errors`, the same as a DOM tool (next section) |
+| Nothing: the browser opens the form's address | It answers first, and sends the form 250 ms later with `form.submit()`, which the page's code does not hear a second time. The answer has no page text: a new page loads |
+| It stops the event on its way (`stopPropagation`), or opens an address itself, and lets the browser send the form | The browser is on its way already, so the answer can be lost. The form is sent one time |
+
+`submitted: true` says that the submit ran, not that the site took the data: read `data`. A page that takes the form and
+shows nothing new costs the full wait. Because the answer can hold text of the site, a form tool has `untrustedContentHint`.
+
+## What changed on the page (`tests/test_page_changes.py`, #3)
+
+`prepare_ticket_order(quantity: "2")` selects 2 tickets and presses "Continue". The answer tells what the page then
+shows:
+
+```json
+{"ok": true, "steps": 2, "source": "site", "untrusted": true,
+ "data": {"page_changes": ["Total: 290", "Customer details", "Full name"]}}
+```
+
+When the page refuses a value, `ok` is still `true`, because the steps ran. A note then points to the error:
+
+```json
+{"ok": true, "steps": 3, "note": "the steps ran, but the page shows an error: see data.page_errors",
+ "source": "site", "untrusted": true, "data": {"page_errors": ["The phone number is not valid"]}}
+```
+
+**Which tools:** a `dom_simulation` with a `fill`, `select`, `click` or `open` step and no `extract` step. The manifest
+does not change, so an old manifest gets the new answer with a new runtime.
+
+| Part | What it holds |
+|---|---|
+| `page_changes` | The visible lines that were not on the page before the first step, in page order. A block is one line, with the bold text and the links in it. Also inside an open shadow root |
+| `page_errors` | For each field the tool filled that is not valid: the text that `aria-errormessage` or `aria-describedby` names (with `aria-invalid="true"`), else the browser's message. Also each new text in a `role="alert"` element, also inside a line, and the same text when the page writes it again |
+| `truncated` | `true` when a list had more than 40 lines, or a line had more than 300 characters |
+
+Not read: text that a person can not see (also in a closed `<details>` or a panel with no height), scripts, lists, and boxes that a person types in. An error that the page shows
+only with a color or a class is in `page_changes`. With nothing new, the answer has only `ok` and `steps`.
+Text above or below the window is read: a person can scroll to it.
+
+**The wait** (`waitForChange`). The page is ready when it shows a new line or a field error, and then stays the same for
+0.5 seconds. A line such as "Loading..." and a visible `aria-busy="true"` element are not ready.
+
+| The last step that acts | The longest wait |
+|---|---|
+| `click`, `open` | 10 seconds (the page option `changeWaitMs`; the tests use 0.3 seconds) |
+| `fill`, `select` | 1.5 seconds (`settleMs`), and once more after a filled box is left |
+
+- The wait never makes a call fail. At the time limit of the call (15 seconds) the tool answers with what it sees.
+- After a cancel, the tool does not leave the last box, so the page hears nothing more.
+- A click that starts a page load ends the wait at once (`beforeunload`): after the load, no answer can go out.
+- An error that was there before the last step does not end the wait, because the page can still go on. When the browser
+  itself refuses to send the form (`invalid`), the wait ends.
+- Known limits: a click that only removes text waits the full 10 seconds. Text hidden with `clip-path`, a transparent
+  color or `text-indent` is read. An error that the page leaves as it was (the same text node) is not new. A part that moves by itself (a banner, a
+  clock) can be in `page_changes`. A line that shows while a person types (a character counter) keeps the last box
+  entered, so an error that comes when the box is left is then not seen.
+
 ## What is tested (`tests/test_loader.py`)
 
 | Test | What it pins |
@@ -523,7 +593,7 @@ the test (`BRIDGE` in the file) after the loader ran, and every call it gets is 
 | `test_the_page_sees_the_events_a_person_would` | The field gets `focus`, `focusin`, `input`, `keyup`, `change`, `blur`, `focusout`, in that order (#39, see "Filling like a person") |
 | `test_a_form_that_reads_a_field_when_the_box_is_left_gets_the_value`, `test_a_page_that_tidies_the_value_when_the_box_is_left_is_not_an_error` | A form that copies the phone into its own data only on `blur` sends it; a form that tidies it on `focusout` (`050-123-4567`) is not an error and sends the tidy value (#39) |
 | `test_a_box_the_page_empties_when_it_is_left_is_named_and_the_form_is_still_sent` | The page's own check empties the phone on `focusout`: the answer is ok with `emptied_by_page: ["phone"]`, and the form is sent as a person's would be (#39) |
-| `test_a_page_handler_that_cancels_the_submit_still_counts_as_submitted` | The answer is `submitted: true` even if the page cancels the submit itself |
+| `test_a_page_handler_that_cancels_the_submit_still_counts_as_submitted` | The answer is `submitted: true` even if the page cancels the submit itself (its own code has the form then) |
 | `test_a_native_post_reaches_the_site_with_the_values_and_the_hidden_token` | A real post carries the values and the token; the answer reached the agent before the page left |
 | `test_a_get_form_goes_to_the_address_with_the_query` | A GET form goes to `action?q=...` |
 | `test_no_form_on_the_page_is_a_clear_error`, `test_a_selector_that_matches_two_forms_is_refused`, `test_a_selector_that_is_not_valid_css_is_refused`, `test_a_selector_that_matches_something_that_is_not_a_form_is_refused` | Finding the form |
@@ -569,7 +639,7 @@ box, a spam trap, a disabled button, dangerous links and forms, and 150 list ite
 | `test_it_runs_every_kind_of_step_in_order` | fill, select (a list and a radio), click, wait_for and extract in one run; the answer is `{ok, steps, source, untrusted, data}`, with the texts under `data` (#127) |
 | `test_open_opens_a_closed_drawer_and_leaves_an_open_one_open`, `test_open_walks_nested_closed_drawers_outermost_first`, `test_open_refuses_what_is_not_a_summary` | The `open` step: opens a closed `<details>` by its `<summary>`, does nothing to an open one, works through nested drawers, refuses a target that is not a summary (#212) |
 | `test_form_opener_then_field_opener_then_fill_works`, `test_skipping_the_field_opener_is_refused` | A form in a drawer with a `visibility: hidden` price field in its own closed section: open the form, open the section, fill works; skipping the section is refused (the page carries the theme's `visibility: hidden` rule: a bare closed `<details>` does not stop a fill in Chrome). No loader change was needed (#231) |
-| `test_filling_fires_the_events_a_person_would`, `test_choosing_from_a_list_fires_no_key_event` | A `fill` fires `focus`, `focusin`, `input`, `keyup`, `change`, and `blur`, `focusout` when the person would leave the box (see "Filling like a person"); the last box stays entered; a `select` on a list the same without `keyup`; never `keydown` (#39) |
+| `test_filling_fires_the_events_a_person_would`, `test_choosing_from_a_list_fires_no_key_event` | A `fill` fires `focus`, `focusin`, `input`, `keyup`, `change`, and `blur`, `focusout` when the person would leave the box (see "Filling like a person"); a tool with no `extract` leaves the last box at the end (#3); a `select` on a list the same without `keyup`; never `keydown` (#39) |
 | `test_a_button_the_page_turns_on_when_a_key_is_lifted_can_be_clicked`, `test_a_box_is_left_before_a_click_on_a_button_that_was_there_before_the_typing`, `test_a_button_the_blur_check_turns_off_is_not_clicked_and_the_step_says_so` | A Send button the page turns on at `keyup` is on after the `fill`, so the `click` after it works; the box's `blur` comes before a click on a button that was shown before the typing; a button the blur check turns off is `step 2 (click #send) is disabled` and is not clicked (#39) |
 | `test_a_suggestion_list_the_page_closes_when_the_box_is_left_is_still_there_for_the_click`, `test_a_box_kept_for_a_suggestion_is_left_when_the_next_box_is_filled`, `test_a_box_kept_for_a_suggestion_is_left_before_a_click_on_a_button_that_was_there_before_the_typing`, `test_a_suggestion_widget_that_clears_its_box_after_the_choice_is_not_named_as_emptied` | A city box whose suggestion list closes on `focusout`: fill, then click the suggestion (not there before the typing), works and the box stays entered; a later fill, or a later click on Send, leaves it; a widget that clears its box after the choice is not `emptied_by_page` (#39) |
 | `test_a_box_is_left_before_a_wait_when_the_next_step_that_acts_fills_another_box`, `test_a_skipped_step_between_two_boxes_does_not_keep_the_first_box_entered` | fill the zip, wait for the cities the page loads when the zip box is left, choose a city: the zip box is left before the wait; a skipped step between two boxes does not count (#39) |
@@ -654,7 +724,8 @@ the agent's cancel signal honored, and one executor function per action type (`E
 loader). **Slice 2 (`bridge_call`) is built (2026-10-18)**, also checked once by hand against the real
 silver billing page (its `payInvoice` bridge, a single-page-app navigation, the approval dialog, and the
 tool going away when the page is left). **Slice 3 (`declarative_form`) is built (2026-10-18)**: the form is
-filled and submitted like a person would, and the agent is told "submitted" (it does not read the answer
+filled and submitted like a person would, and the agent is told "submitted", with what the page's own check wrote ("What a form
+tool answers" below; it does not read the answer
 page). Checked once by hand against silver's real contact-sales form (a honeypot, an office list the page
 fills after a region is chosen, a hidden CSRF token, a multipart post: the site answered 303, the honeypot
 and the file input were refused). **Slice 4 (`dom_simulation`) is built (2026-10-18)**: steps run on the current page only and a `navigate` to another page is refused. Checked once by hand against silver's real new-ticket wizard (no `<form>`, state in script, the page redraws at every step): 9 steps, the real site answered 201, the new ticket's page loaded. All four tiers run now. **Slice 5 (the `auth` block, the login pass) is built (2026-10-18)**: see "Login pass tests" and the real golden order API and silver dashboard API in "Real-site tests". All five slices are done.
@@ -1030,7 +1101,7 @@ tell it from a real review, so it does not try. It does three things that need n
    | `api_call`, any method | yes (the answer to a POST holds the site's words too) |
    | `bridge_call` | yes |
    | `dom_simulation` with an `extract` step | yes |
-   | `declarative_form`, a `dom_simulation` that only clicks, fills, waits or navigates | no (what the manifest says is kept) |
+   | `declarative_form`, a `dom_simulation` that only waits or navigates | no (what the manifest says is kept) |
 
 2. **An answer that holds site text is marked.** It is `{ok, ..., source: "site", untrusted: true, data}`.
    All the site's words are under `data`, which is the last key; what the loader says itself (`ok`, `error`,
@@ -1045,7 +1116,8 @@ tell it from a real review, so it does not try. It does three things that need n
    | `dom_simulation` with `extract` | `{ok, steps, extracted: [{selector, texts}]}` | `{ok, steps, source, untrusted, data: [{selector, texts}]}` (with `attributes`, #735: `[{selector, items: [{text, <name>: value}]}]`) |
 
    An answer with no `data` holds no site text and is left as it was: a refusal by the loader itself
-   (`cancelled`, `rate_limited`, `input is not valid`), a form, a DOM tool with no `extract`, a bridge
+   (`cancelled`, `rate_limited`, `input is not valid`), a form, a DOM tool that
+   changed nothing on the page (#3), a bridge
    function that returned nothing (`{ok: true}`), a call that failed before it reached the site. The marks are
    put on after the tool ran, so the site cannot write them: if its JSON says `{"untrusted": false}`, that
    stays inside `data`.
@@ -1213,7 +1285,7 @@ Known limits:
   `requestSubmit()`, a `role="button"` element) looks like any unmarked click to the loader.
 - A field inside `interaction` that the page adds only after another field is filled is found while
   filling: the tool is refused then, with the earlier fields already filled (nothing is sent).
-- A form tool answers `submitted: true` about 250 ms before it sends. If the page adds a mark in that
+- A form tool answers `submitted: true` about 250 ms before the browser sends the form (when the page's code does not take it). If the page adds a mark in that
   short time, nothing is sent, but the answer has already gone; only the console says so.
 - Adding the mark to a payment step the manifest knows (part 2 of #418) is not built.
 
@@ -1340,7 +1412,9 @@ When the box is left:
   something the typing **brought up** (a suggestion) keeps the box entered: a city box opens a suggestion list as the
   person types and closes it when the box is left (React Select, jQuery UI's autocomplete, most site searches), so
   `fill #city`, `click #menu .option` must still find the suggestion; `fill #city`, `click #menu .option`,
-  `click #send` leaves the city box before Send. At the end the box stays entered.
+  `click #send` leaves the city box before Send. At the end, a tool with an `extract` step keeps the box entered. A tool
+  with none waits 1.5 seconds (`settleMs`) and then leaves the box, because many pages check a box only then (#3). When
+  something new shows during that wait (a suggestion list), the box stays entered.
 
 How (`typeInto`, `leaveBox` and `fillPlan` in `webmcp-forge-loader.js`, used by `planField`; `nextActing`, `shownBefore`
 and `leaveEntered` in `runDomSimulation`):
@@ -1635,7 +1709,7 @@ downloads only the small first file). Now a fast test fails when the gzipped fil
 
 | Measure | 2026-11-22 | 2026-11-30 (#581) | 2026-12-01 (#719, built) | Budget (`GZIP_BUDGET`) |
 |---|---|---|---|---|
-| `webmcp-forge-loader.js` gzipped (gzip's default level 6, LF line ends) | 56,325 bytes | 65,753 bytes | 39,088 bytes | 43,000 bytes (room for about 3.9 KB, 10%, of growth) |
+| `webmcp-forge-loader.js` gzipped (gzip's default level 6, LF line ends) | 56,325 bytes | 65,753 bytes | 39,088 bytes | 47,000 bytes (since #3; it was 43,000) |
 | the same file raw (LF line ends) | 180,921 bytes | 210,574 bytes | 141,311 bytes | (not limited) |
 
 Why the budget changed:
@@ -1644,6 +1718,8 @@ Why the budget changed:
 - **2026-11-30 (#581):** raised to 72,000 bytes. `main` was at 63,864 bytes, and #581 (a web page where data was
   expected becomes short text) needed 1,889 bytes more. Since #570, only a browser with WebMCP downloads the full
   loader. Every other visitor downloads only the small first file, which keeps its own budget of 2,000 bytes.
+- **2026-12-27 (#3):** raised to 47,000 bytes. What a tool changed on the page (`11a-page-changes.js`) needs about
+  3,500 bytes, with the answer of a form tool: 45,355 bytes with it, 41,762 before it.
 - **2026-12-01 (#719):** lowered to 43,000 bytes. The file measured here is now built from `loader/src/` with no
   comment-only lines ("Change the loader: the source and the build"): 39,088 bytes gzipped, where the same code with
   its comments was 67,789. The budget keeps about 10% of room, so it still says when the loader grows.
@@ -1787,6 +1863,7 @@ page markup to `_page_html` in `conftest.py` and test it here.
 | `tests/test_loader_page_scripts.py` | Other scripts on the page (#128): a confirm, fetch or JSON replaced after the loader started, a confirm or fetch replaced before it, bound and Proxy copies, `Object.prototype` keys, a changed input schema, tool names taken first, the loaded flag |
 | `tests/test_loader_size.py` | Fast test: the loader's gzipped size stays within its budget, the small first file within its own (#570), (#396) |
 | `tests/test_data_tools.py` | The tag's `data-tools`: the runtime reads the file it names (against its own `src`), the old path without it, nothing for a value that is not an address, and the small first file passes it on |
+| `tests/test_page_changes.py` | What a DOM or form tool changed on the page (#3): new lines, errors, the wait, the limits |
 | `tests/test_output_fields.py` | Output fields (#4): only the picked fields, new names, `missing_fields`, HTML as text, masks kept, error and cut answers as before |
 | `tests/test_loader_stub.py` | The small first file `loader/webmcp-forge.js` (#570): the full loader only in a browser with WebMCP, its hash, a nonce, Trusted Types, the preview flag, two tags |
 | `tests/test_fixed_page_parity.py` | Fast test (needs `node`): the Python copy of the loader's `fixedPage` (#467) gives the loader's own answers on tricky routes (query, fragment, `..`, non-ASCII, another origin) |

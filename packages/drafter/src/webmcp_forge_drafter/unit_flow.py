@@ -50,6 +50,7 @@ from .schema_gen import fill_array_items
 from .select_options import fill_select_options
 from .site_index import SiteIndex, is_tool_design, owner_tool, site_tool_descriptions, site_tool_names
 from .tools import MAX_TOOL_OUTPUT, cap_json, make_tools
+from .validate.duplicates import _action_signature
 from .validate import (CODE_NOTE, _literal_target, coverage_errors, covered_tools, flow_coverage_errors, job_errors,
                        validate_scan_result)
 
@@ -375,7 +376,8 @@ def _join_answers(runs: list[_UnitRun], edits: MergeEdits | None, units: dict[st
         kept = _kept_tool(drop, joined, dropped)  # `kept`, or the one tool its reason names
         if drop.kept is not None and kept is None:
             continue  # its kept tool is gone (a repaired unit left it out): the duplicate is the only copy now
-        if kept is not None and (_lowers_floor(kept, dropped_tool) or _fills_more(kept, dropped_tool)):
+        if kept is not None and (_lowers_floor(kept, dropped_tool) or _fills_more(kept, dropped_tool)
+                                 or _loses_fields(kept, dropped_tool)):
             continue  # merge_errors sent it back; still asked after the repair round: not applied (#614)
         unit = units[joined.tool_unit.pop(drop.tool)]
         joined.tools = [t for t in joined.tools if t["name"] != drop.tool]
@@ -406,6 +408,20 @@ def _join_answers(runs: list[_UnitRun], edits: MergeEdits | None, units: dict[st
             joined.job_coverage = joined.job_coverage and [
                 {**c, "tool": name} if c.get("tool") == new else c for c in joined.job_coverage]
     return joined
+
+
+def _follow_jobs(joined: _Joined, before: _Joined) -> None:
+    """A repaired unit can give its tool another name; the merge step named the old one for a main job. The job goes to
+    the unit's one tool with the same action; without it the job keeps its error."""
+    signature = {t["name"]: _action_signature(t["action"]) for t in before.tools}
+    for cover in joined.job_coverage or []:
+        name = cover.get("tool")
+        if name in joined.tool_unit or name not in before.tool_unit:
+            continue
+        same = [t for t in joined.tools if joined.tool_unit[t["name"]] == before.tool_unit[name]
+                and _action_signature(t["action"]) == signature[name]]
+        if len(same) == 1:
+            cover["tool"] = same[0]["name"]
 
 
 def _merge_table(joined: _Joined, site_map: dict[str, Any]) -> str:
@@ -456,6 +472,12 @@ def _fills_more(kept: dict[str, Any], gone: dict[str, Any]) -> list[str]:
             if not any(sel == o or _same_element(sel, o) or _same_element(o, sel) for o in theirs)]
 
 
+def _loses_fields(kept: dict[str, Any], gone: dict[str, Any]) -> list[str]:
+    """The other way round: what the dropped form tool fills and the kept one does not. The person can not give it then
+    (the contact page's topic and branch were lost in the branch pages' tool)."""
+    return _fills_more(gone, kept)
+
+
 def merge_errors(edits: MergeEdits, joined: _Joined, site_map: dict[str, Any]) -> list[str]:
     """Edits must name tools that exist (a golden run wrote the unit id, "u1", and the drop was
     silently lost), and a rename must not take a name already in use. A name the same answer drops
@@ -479,6 +501,9 @@ def merge_errors(edits: MergeEdits, joined: _Joined, site_map: dict[str, Any]) -
         if kept is not None and (more := _fills_more(kept, by_name[d.tool])):
             errors.append(f"drop {d.tool}: {kept['name']} also fills {', '.join(more)}, which {d.tool} does not fill "
                           f"(its pages' form may not have it); keep {d.tool}")
+        if kept is not None and (lost := _loses_fields(kept, by_name[d.tool])):
+            errors.append(f"drop {d.tool}: it fills {', '.join(lost)}, which {kept['name']} does not fill "
+                          f"(a person could not give it); keep {d.tool}")
     errors += [f"{name} and {kept} fill the same fields of the same form; drop {name}, kept {kept}"
                for name, kept in same_form_tools([t for t in joined.tools if t["name"] not in dropped], evidence, site_map).items()]
     # #3: a silent answer kept a second list of shows. Asked once; a hint is no proof, so code never drops it. The message
@@ -719,7 +744,9 @@ def run_units_agent(
             runs[i] = _UnitRun(run.unit, answer, messages, None, run.agent, run.repairs + 1)
             sections[run.unit.id] = messages
         if repaired:
+            before = joined
             joined = _join(runs, edits, units_by_id, site_map)
+            _follow_jobs(joined, before)
             joined.review_notes += merge_note
             errors = check_all(joined)
 

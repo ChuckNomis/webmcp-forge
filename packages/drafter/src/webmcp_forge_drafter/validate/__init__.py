@@ -9,7 +9,7 @@ from webmcp_forge_schema.sites import endpoint_allowlist_for
 from ..fallbacks import fallback_errors, site_fallbacks
 from ..site_index import owner_tool, site_tool_names
 
-from .api import _api_limit_errors, _api_version_errors, _ending_errors, api_call_errors, bridge_call_errors
+from .api import _api_limit_errors, _api_version_errors, _ending_errors, api_call_errors, bridge_call_errors, input_name_errors
 from .approval import _sent_passively, approval_errors
 from .auth import _auth_errors, _auth_evidence_errors
 from .common import (_routes_overlap, CODE_FORM_SKIP, CODE_NOTE, CODE_RULE_SKIP, _ACTION_QUERY_KEYS, _get_verb, _norm, _norm_route,
@@ -110,6 +110,7 @@ def validate_scan_result(result: dict[str, Any], site_map: dict[str, Any], *, wh
             errors += bridge_call_errors(c, tool)
         if c.editor:
             errors += _read_design_errors(name, tool, ev, c.read_designs)
+        errors += input_name_errors(name, props, (action.get("request") or {}).get("path") or "")
         errors += placeholder_errors(tool, props)
         errors += approval_text_errors(tool)          # #105: the plain words of the Allow? box
         errors += secret_attribute_errors(tool)       # #735: an extract never reads a secret-like attribute

@@ -20,7 +20,7 @@ from .common import (CODE_NOTE, INHERITED_NAMES, _ANY_BRACES, _ID_ENDING, _ID_ON
                      _PLACEHOLDER, _ROUTE_TOKEN, _SECRET_WORDS, _has_slug_segment, _key_words, _names, _norm, _norm_path, _off_site)
 from .context import Draft
 from .forms import _WHOLE_PLACEHOLDER, _limit_errors
-from .output import output_errors
+from .output import left_out_list_errors, output_errors
 
 
 _JAVASCRIPT = re.compile(r"\bjavascript\b", re.IGNORECASE)
@@ -709,6 +709,93 @@ def answer_shapes(req: dict[str, Any], site_map: dict[str, Any], families: dict[
     return shapes
 
 
+_PATH_INPUT = re.compile(r"\{\{\s*(\w+)\s*\}\}")
+
+
+def _same_places(mine: Any, coded: Any) -> list[tuple[str, str]]:
+    """(the tool's input, the input that code gave the same key) at each key of a query or a body (#3)."""
+    if isinstance(mine, dict) and isinstance(coded, dict):
+        return [pair for key in mine if key in coded for pair in _same_places(mine[key], coded[key])]
+    if isinstance(mine, list) and isinstance(coded, list):
+        return [pair for a, b in zip(mine, coded) for pair in _same_places(a, b)]
+    if isinstance(mine, str) and isinstance(coded, str) and (a := _WHOLE_PLACEHOLDER.match(mine)) and (b := _WHOLE_PLACEHOLDER.match(coded)):
+        return [(a[1], b[1])]
+    return []
+
+
+def input_errors(base: dict[str, Any], schema: dict[str, Any], req: dict[str, Any], base_path: str,
+                 template: dict[str, Any] | None = None) -> list[str]:
+    """structural_errors, with each path input compared to the input that code gave the same place of the path (#3), so
+    a clearer name (show_id for kx_id) is the same input. The other inputs are compared by name; an input that is in the
+    path and also in the query or the body is compared at both. Code calls a recorded key body_room_id when the path took
+    room_id; a tool whose path has another name keeps the recorded key. With `template` (code's own request) an input of
+    the query or the body can get a clearer name too (category for cat): it is compared at each of its keys."""
+    known, props = base["properties"], schema.get("properties") or {}
+    errors: list[str] = []
+    renamed: set[str] = set()
+    if template:
+        for key, place in _same_places([req.get("query"), req.get("body")], [template.get("query"), template.get("body")]):
+            if key in props and key not in known and place in known and place not in props:
+                renamed.add(key)
+                errors += structural_errors({"properties": {key: known[place]}}, {"properties": {key: props[key]}})
+    mine, coded = _PATH_INPUT.findall(req["path"]), _PATH_INPUT.findall(base_path)
+    if len(mine) != len(coded):
+        return errors + structural_errors(base, {"properties": {k: v for k, v in props.items() if k not in renamed}})
+    for key, place in zip(mine, coded):
+        if key in props:
+            errors += structural_errors({"properties": {key: known[place]} if place in known else {}}, {"properties": {key: props[key]}})
+    others = {k: v for k, v in known.items() if k not in coded}
+    others |= {k: others[named] for k in props if k in coded and k not in mine
+               for named in (f"body_{k}", f"query_{k}") if named in others}
+    elsewhere = _PATH_INPUT.findall(json.dumps([req.get("query"), req.get("body")]))
+    errors += structural_errors({"properties": others},
+                                {"properties": {k: v for k, v in props.items()
+                                                if k not in renamed and (k not in mine or (k in elsewhere and k in others))}})
+    return list(dict.fromkeys(errors))
+
+
+_CLEAR_WITHOUT_VOWEL = {"tv", "pdf", "db", "sms", "dvd", "gr", "html", "css", "gps", "sqft", "rgb", "vpn", "pwd", "ssn"}   # gr: grid
+_CODE_NAMES = {"cat": "category", "val": "the value it holds", "spam": "marketing_consent", "param": "what it chooses", "arg": "what it chooses"}
+
+
+def input_name_errors(name: str, props: dict[str, Any], path: str = "") -> list[str]:
+    """#3: an input has the site's own code for a name (`lcbnPhone`, `spam` for a consent box, `extra[]`). The id inputs of a
+    path have their own rule (id_name_errors)."""
+    errors = []
+    for key in props:
+        if key in _PATH_INPUT.findall(path):
+            continue
+        code = next((w for w in _key_words(key) if len(w) > 2 and w.isalpha() and w not in _CLEAR_WITHOUT_VOWEL
+                     and not re.search("[aeiouy]", w)), None)
+        if key.lower() in _CODE_NAMES or code or not re.fullmatch(r"[\w-]+", key) or (len(key) == 1 and key.isalpha()):
+            errors.append(f"{name}: the input {key} has a code of the site for a name: rename it to say what a person gives "
+                          f"(such as {_CODE_NAMES.get(key.lower(), 'phone, search_words')}), in input_schema, in its {{{{placeholder}}}} or its "
+                          "key of action.fields, and in the approval texts; the key that the site gets stays")
+    return errors
+
+
+def id_name_errors(name: str, req: dict[str, Any]) -> list[str]:
+    """#3: a path such as /api/v2/shows/KX/{id} gives the input a code for a name (kx_id). A word with no vowel is a code."""
+    return [f"{name}: the input {key} has a code of the site for a name: rename it to say what it identifies, such as show_id"
+            for key in _PATH_INPUT.findall(req["path"])
+            if (code := re.fullmatch(r"([a-z]+)_id\d*|([a-z]{2,})id\d*", key.lower()))
+            and (word := code.group(1) or code.group(2)) not in _CLEAR_WITHOUT_VOWEL and not re.search("[aeiouy]", word)]
+
+
+_SITE_STATUS_WORDS = {"status", "health", "healthcheck", "healthz", "heartbeat", "ping", "maintenance", "uptime"}
+_STATUS_FILLERS = {"api", "check", "site", "system", "server", "app", "service", "get", "is", "rest"}
+
+
+def site_status_errors(name: str, req: dict[str, Any], props: dict[str, Any]) -> list[str]:
+    """#3: a read that only says if the site is up. The visitor is on the site, and the answer can be wrong
+    ("under maintenance" on a site that works). /api/orders/status reads an order, so it stays."""
+    words = {w for w in _key_words(req["path"]) if w and not re.fullmatch(r"v\d+", w)}
+    if props or req["method"] != "GET" or not words & _SITE_STATUS_WORDS or words - _SITE_STATUS_WORDS - _STATUS_FILLERS:
+        return []
+    return [f"{name}: it only says if the site is up, which does not help a visitor and can mislead: remove the tool and "
+            f"name GET {req['path']} in skipped"]
+
+
 def api_call_errors(c: Draft, tool: dict[str, Any], ev: dict[str, Any], props: dict[str, Any],
                     shape_ok: bool) -> list[str]:
     """3. An api_call: its path, method, keys, host, body and query trace to recorded requests."""
@@ -758,7 +845,8 @@ def api_call_errors(c: Draft, tool: dict[str, Any], ev: dict[str, Any], props: d
         if candidates and shape_ok:
             merged: dict[str, Any] = {"properties": {}}
             for cand in candidates:
-                for key, prop in base_tool({**cand, "path_template": _route(cand, path, families)})[0]["properties"].items():
+                base, template = base_tool({**cand, "path_template": _route(cand, path, families)})
+                for key, prop in base["properties"].items():
                     # A word among the values makes a path input a string, in any order (#372).
                     if merged["properties"].get(key, {}).get("type") != "string":
                         merged["properties"][key] = prop
@@ -767,7 +855,7 @@ def api_call_errors(c: Draft, tool: dict[str, Any], ev: dict[str, Any], props: d
             if merged["properties"]:
                 known = ", ".join(merged["properties"])  # #460: say the names, so the repair can use them
                 errors += [f"{name}: {e} (its inputs: {known})" if e.endswith("not in recorded request") else f"{name}: {e}"
-                           for e in structural_errors(merged, tool["input_schema"])]
+                           for e in input_errors(merged, tool["input_schema"], req, template["path"], template)]
         errors += _refused_errors(name, req, candidates, site_map)
         if candidates:
             errors += _request_key_errors(name, req, candidates)
@@ -778,6 +866,9 @@ def api_call_errors(c: Draft, tool: dict[str, Any], ev: dict[str, Any], props: d
         errors += _status_field_errors(name, tool, req, candidates, shapes)
         errors += output_errors(name, action, shapes,
                                 req["method"] == "GET" or read_post_call(req, *site_read_posts(site_map)))
+        errors += left_out_list_errors(name, action, shapes, review_notes)
+    errors += id_name_errors(name, req)
+    errors += site_status_errors(name, req, props)
     errors += _target_host_errors(name, req, expected_origin)
     errors += _pinned_constant_errors(name, req, review_notes)
     errors += _csrf_block_errors(name, req, csrf_observed)

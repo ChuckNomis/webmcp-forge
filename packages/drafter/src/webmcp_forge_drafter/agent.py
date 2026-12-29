@@ -44,6 +44,7 @@ from .prompts import build_messages, system_prompt
 from .route_text import fix_answer_routes
 from .schema_gen import fill_array_items
 from .select_options import fix_answer
+from .paging_inputs import fix_answer_paging
 from .site_index import SiteIndex
 from .tools import make_tools
 from .prompts import main_jobs
@@ -255,7 +256,8 @@ def fix_draft(answer: Any, site_map: dict[str, Any]) -> Any:
     clicks each radio of one choice group gets that choice as its input (choice_reads.py), then a form tool's sibling routes joined into one family route when
     every covered page has the same native form (or a DOM tool's, when the explorer recorded its
     steps on every sibling, also a sibling it does not list) and that adds no error (family_routes.py), then
-    select options from the form (select_options.py), then a review note per cited form the scan
+    select options from the form (select_options.py), then page numbers as optional whole numbers
+    (paging_inputs.py, #3), then a review note per cited form the scan
     never sent (unsent_forms.py). Before all of them, a tool that reaches an account or session
     endpoint or a never_touch path moves to `skipped` (account_skips.py, #352). Routes first:
     the select options follow the steps route by route. A whole draft (DraftResult, not one unit's
@@ -268,7 +270,7 @@ def fix_draft(answer: Any, site_map: dict[str, Any]) -> Any:
     answer = fix_answer_form_routes(fix_answer_routes(answer, site_map), site_map)
     answer = fix_answer_api_routes(fix_answer_read_post_paths(answer, site_map), site_map)
     answer = fix_answer(fix_answer_families(fix_answer_choice_reads(answer, site_map), site_map), site_map)
-    answer = fix_answer_unsent_forms(answer, site_map)
+    answer = fix_answer_unsent_forms(fix_answer_paging(answer, site_map), site_map)
     if not isinstance(answer, DraftResult):
         return answer
     answer = fix_answer_go_to_login(fix_answer_auth_skips(answer, site_map), site_map)

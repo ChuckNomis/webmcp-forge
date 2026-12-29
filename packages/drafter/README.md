@@ -112,7 +112,7 @@ uv run webmcp-forge-draft out/golden-fork-local/site-map.json --flow units [--pa
    A family can differ in two segments (#477): `GET /api/TextPage/{id}/text-pages/{id2}`
    (14 content pages on run 5) is one unit, each `path_values` entry a pair (`"department-finance /
    tax-header"`), and `UNIT_PROMPT` asks for one tool with two required inputs. The input names
-   are the ones `base_tool` gives the route (`textpageid`, `text_pagesid`). Run 5: 74 units
+   are the ones `base_tool` gives the route (`textpage_id`, `text_page_id`). Run 5: 74 units
    became 55. Two requests are a family too when the pages that loaded them name the values
    (#460: two profiles, schema README "Units"). The validator refuses a second tool of one family
    (#460, "One request, one tool" below), so a literal tool for one value passes only when no other
@@ -288,7 +288,8 @@ items (`get_show_history` next to `list_past_shows`): both stay. The model decid
   `declarative_form`, by field selector) is sent back and not applied the same way: on the dropped tool's pages
   the form may lack that field, and the loader refuses the call. Chain-store run b38: the contact page's tool, with
   its subject list, took the branch pages' contact tools, whose form has no subject ("field subject type hidden
-  is never filled").
+  is never filled"). The other direction too (`_loses_fields`): a tool that fills a field the kept one does not fill
+  stays, or a person can not give that field any more (the contact page lost its topic and its branch).
 - On tickets.example.com run1 the hints are: `get_show_details` (34 of 43 values) and `get_show_seat_price` (56 of 56) in
   `get_show`, `read_upcoming_show_details` (10 of 14 words) in `list_events`, `read_past_show_details` (19 of 19) in
   `get_show_history`.
@@ -816,7 +817,11 @@ The validator (`output_errors` in `validate/output.py`) refuses an `output` when
 - one field is a whole list of objects that `from` can name, and the other fields are only page numbers and counts (#6). Example:
   `{"shows": "items", "page": "page"}` keeps every field of each show, so the message says to use `"from": "items"`.
   Good: a small answer with clear names. Bad: the tool no longer returns the total. A cursor for the next page, or
-  any other fact next to the list, makes the whole list good.
+  any other fact next to the list, makes the whole list good;
+- `from` names one list and the answer has another list of objects next to it (`left_out_list_errors`, #4). Example: a
+  comparison has `{"items": [name, price], "rows": [each specification]}`, and a tool with `"from": "items"` lost every
+  specification while its description still promised them. The model reads both from the parent, or adds a review note
+  that names the tool and the list and says why a visitor does not need it (filters, a menu).
 
 A GET tool with no `output` is not refused. `fill_output_schemas` adds a `code: ` review note that the tool returns the
 whole answer (#6), when the saved answer has fields to pick. It writes these notes again after a repair.
@@ -870,6 +875,47 @@ tool:      "output_schema": {"type": ["object", "null"], "properties": {"rating"
 Tests: `tests/test_output_schemas.py`; `tests/test_agent_cli.py` (the saved draft has it) and
 `tests/test_replay_repair.py` (a repaired tool gets it again).
 
+## Clear id names, and no site status tool (#3)
+
+Example: a ticket site has `GET /api/v2/shows/KX/{id}` and `GET /api/v2/shows/show-history/{id}`. The tools had the inputs
+`kxid` and `show_archiveid`, and an agent can not know what to pass. A third tool, `get_site_status`, answered "under
+maintenance" while the site worked.
+
+- **Code offers a clear name** (`schema_gen._path_params`): the word before the id, singular, and `_id`. The second path
+  gives `show_history_id`.
+- **The model may rename a path input.** The validator compares path inputs by their place in the path
+  (`validate/api.input_errors`), so `show_id` is accepted for `kx_id`. The type must stay the same at each place
+  of the path. A name in a query or
+  a body must still be the recorded one.
+- **The validator refuses a code** (`id_name_errors`): an id name whose word has no vowel, such as `kx_id` or `kxid`.
+  Known limits: a code with a vowel passes, and a short word with no vowel is refused when it is not in
+  `_CLEAR_WITHOUT_VOWEL` (`tv`, `pdf`, `db`, `sms`, `dvd`, `grid` are).
+- **The validator refuses a code for any other input** (`input_name_errors`): `lcbnPhone` (a word with no vowel), one letter
+  (`s`), a name with brackets (`extra[]`) and the words of `_CODE_NAMES` (`cat`, `val`, `spam`, `param`, `arg`). The model gives
+  the clear name (`phone`, `category`, `marketing_consent`). Only the input's name changes: the site gets the same key.
+  `input_errors` compares a renamed query or body input at its key. Known limit: a code with a vowel that is not in
+  the list passes.
+- **The validator refuses a site status tool** (`site_status_errors`): a GET with no inputs whose path has only words such
+  as `status`, `health`, `check` and `api`. The model puts it in `skipped`. `/api/orders/status` reads an order, so it is
+  not refused.
+- Tests: `tests/test_plain_api_tools.py`.
+
+## Page numbers are optional whole numbers, by code (#3)
+
+Example: `list_past_shows` had `page` and `limit` as required text, so an agent had to pass `"1"` and `"24"` to see the
+first page. Now both are optional, with `type: integer` and a minimum.
+
+- `paging_inputs.py` runs before the check, in `fix_draft`. It corrects an input that is the whole value of one query key:
+  `page`, `page_no`, `page_number`, `per_page`, `page_size`, `limit` or `offset` (any case, with or without `_` and `-`).
+- Each recorded value must have only digits. The values of `enum`, `const`, `default` and `examples` become numbers
+  too. An input with a choice that is not a number, one used in a second place, and a key that the scan never sent stay
+  as they are.
+- `minimum` is 1, or 0 for `offset` and for a site that sent a page 0.
+- The runtime leaves out a query key with no value, so the site gives its own first page. Known limit: a site that needs
+  the key answers with an error when the agent leaves it out.
+- `schema_gen.base_tool` gives the same type from the start, because the validator refuses a type that differs from it.
+- Tests: `tests/test_paging_inputs.py`.
+
 ## Select options are filled by code
 
 Short story: on the job board the model had to copy the region values into the search tool's
@@ -884,6 +930,13 @@ So before the draft is validated (and so before any repair round), `select_optio
 code: search_jobs_by_category_and_region: region enum set from the form's options (the draft had 6 values that are not options)
 ```
 
+- **A consent box.** A `dom_simulation` sets a box by its group selector, and the loader then needs a list. A yes/no
+  (`boolean`) input that only fills a group of one box becomes that list: `["on"]` for yes, `[]` for no (`_box_as_list`).
+  A group of two boxes is left alone, also when both have the value `on`: the list would check both.
+  Without it, a real run ended with 5 such errors, and two copies of one tool did not match, so both stayed.
+- **A selector nobody recorded.** The options then come from the scanned fields with that `css_selector` on the tool's
+  pages, when all have the same list. Example: a test ride tool named 2 of the showroom codes in its description, so an
+  agent could not find the code of Jerusalem.
 - **Which inputs.** A `dom_simulation` input used **only** as the whole value of `select` (or
   `fill`) steps, where every recorded step there, on the tool's routes, links to a form field
   (the same link as `get_flow`'s `input_fields` and the "Select inputs on a linked field" rule:
@@ -896,8 +949,10 @@ code: search_jobs_by_category_and_region: region enum set from the form's option
   that are not options: if it has fewer values than the field has options, the model chose some,
   so only the bad values go (none left: every option); otherwise it gets every option. `type`
   becomes `string` when it was missing.
-- **The empty choice.** A first option `0` whose label is a heading (`*Tickets*`, `- choose -`) is no option: a quantity of
-  `0` prepares nothing (#3). `0` with a label that names a value (`0`, `No children`, `- None -`) stays.
+- **The empty choice.** A first option `0` or `""` whose label is a heading (`*Tickets*`, `- choose -`) is no option: a quantity of
+  `0` prepares nothing (#3). So is an empty first option with no label. `""` with a real label (`All regions`) stays. When the
+  steps do not tell which field the input fills (one form on many pages), `""` goes only if every form field with that
+  selector has it as its empty choice (`_drop_empty_choice`). `0` with a label that names a value (`0`, `No children`, `- None -`) stays.
 - **Description.** When the field has `option_labels`, the description maps each value to its
   label (`Values (what the page shows): all_locations = כל האיזורים; ...`): written when the
   description was empty or code removed bad values (the model most likely miscopied them there
@@ -1318,6 +1373,16 @@ code writes:   input branch_regions, enum ["צפון", "מרכז", "דרום"]
   enum keeps only the proven ones and the note names the rest (run b28: the explorer clicked North, Center and
   South on the repair-point page, not "all", which is also the list the page opens with). Example: run b27 drew the region filter as a write, because the scanner calls the
   loose choice form "mutating", and the loader asked "Allow?" for a plain region list.
+- A choice that was clicked on only one of the tool's pages does not stop a read from getting its input. Example
+  (a chain-store site): the explorer clicked "All" on the branch page and not on the service page, so the whole tool stayed
+  a list of clicks with no input. Code now tries last without that choice, and the note names it. A choice that was
+  clicked and wrote something, on any page, is never left out this way: the tool stays as it is (`_only_read`).
+- A consequential tool whose only clicks are jump links (`_without_jumps`) loses those clicks and becomes a read.
+  Example: a sales page has a link "models in 60 payments" to `#sales`. It only scrolls, but its words made the loader
+  ask "Allow?", so the read of the offers did not run. Each click must be a link the scanner rates safe, with an address
+  `#name` on the same page (its `css_selector` or a fallback), and no recorded click on it sent a request or left the
+  page. A click can also open a hidden part, so the first words of each recorded read must be in the page's text or
+  controls as the scanner saw them at load; else the click and the question stay.
 - A consequential tool of clicks (the first case, but the model marked it a write: chain-store run b41, the loader
   asked "Allow?") gets the same choice input and becomes a read the same way: readOnlyHint true, not
   consequential, no approval, the enum only the proven values, and only with a positive proof from
@@ -2203,7 +2268,7 @@ on a scanner's map these keys are not there.
   (`site_index.summarize_schema`).
 - **Unknown ids** return `{"error": "unknown id r99"}`, not an exception.
 - **Path inputs** in `base_input_schema`: an `{id}` segment becomes an input named after the
-  segment before it (`/api/room/{id}` -> `roomid`, integer when the recorded value was a number).
+  segment before it (`/api/room/{id}` -> `room_id`, `/api/v2/shows/{id}` -> `show_id`, integer when the recorded value was a number).
   A `{id}-{slug}` segment (`/p/1-1-desk-lamp.html`) becomes one string input holding the whole
   segment (`p_slug`).
 - **Body inputs** in `base_input_schema`: every leaf of the recorded body becomes one input
@@ -2213,7 +2278,7 @@ on a scanner's map these keys are not there.
   up with the same name get `_2`, `_3` (`first_name`, `first-name` -> `first_name`, `first_name_2`).
   Path, query and body inputs never share one either: a query key named like a path input (or
   another query key) gets `query_`, a top-level body field named like either gets `body_`
-  (`POST /api/room/1?roomid=2` with body `{"roomid": 4}` -> `roomid`, `query_roomid`, `body_roomid`).
+  (`POST /api/room/1?room_id=2` with body `{"room_id": 4}` -> `room_id`, `query_room_id`, `body_room_id`).
 - **Form encoding and CSRF (C3).** A request recorded as `application/x-www-form-urlencoded`
   (a `; charset=...` suffix is fine) gets `"encoding": "form"` in its `request_template`; a JSON
   request gets no `encoding` (absent means json). A body field whose name matches the shared CSRF
@@ -2527,18 +2592,22 @@ single flow and the unit flow) code does it (`leftovers.py`, `settle_leftovers`)
 again. It also runs `choice_reads.drop_shadowed_reads` and `form_routes._narrow_to_full_forms` on each tool of
 the whole draft, because the merge joins a dropped tool's routes into the kept tool after `fix_draft` ran:
 
-- **An exact duplicate** is dropped: exactly the same action (not only `_action_signature`, which ignores
-  placeholder names: swapped check-in and check-out are two tools), the same `input_schema` but for its
-  `title` and `description` keywords (an input named `description` and enum data still count; an enum of
-  room 1 and one of room 2 are two tools, and so are two price filters with other limits), both offered
-  everywhere or both limited by `available_on`, and names no other tool has (a repeated name is the
-  validator's error). The stricter copy stays
-  (`consequential` and `requires_end_user_approval` win, then the first one) and gets the dropped
+- **A duplicate** is dropped: the same action but for the names of its inputs (`_same_action`), and a name no other tool
+  has (a repeated name is the validator's error). Example (#3): a draft had 18 copies of one test ride form. One copy said
+  `fullname` and `spam`, one `full_name` and `marketing_consent`, and their phone patterns differed, so publish refused it.
+  `_joined_schema` makes one input_schema that serves the pages of both copies: the looser limits (a pattern that only one
+  copy has goes, because the site checks the text itself), the choices that both lists have, and each input that one of them requires. A list that only one copy
+  has goes too, and `select_options` writes it again when every page has the same one. Not joined, so the error stays: two names that swapped places (check-in and
+  check-out), an input of another type, a list of room 1 and one of room 2, an input that only one copy has, and a
+  copy offered everywhere next to a stricter one with `available_on`. The stricter copy stays
+  (`consequential` and `requires_end_user_approval` win, then the one offered everywhere, then the first one) and gets the dropped
   copy's evidence ids and routes (`join_duplicate`, also used by the unit flow's merge); when either
   copy has no `page_ids` (every page) the kept one has none, so the safety checks still look at every
   page (in the merge too). A `job_coverage` entry of the dropped tool names the kept one. Note:
   `code: dropped sort_sofas, a duplicate of sort_collection_products (same action); its pages and
   evidence went to sort_collection_products`.
+- **A rescan request that names something the site map does not have** is dropped, with a note: it is only a wish for the
+  next scan.
 - **A form unit no tool sends and no skip names** gets a skipped entry whose reason ends with
   `(added by code, #242)`, and a note `code: skipped form f9 (sort_by) (u7): no tool sends it after the
   repair rounds`. One copy of a form on sister pages (#240) is skipped by its own form id, not by the
@@ -2550,8 +2619,8 @@ the whole draft, because the merge joins a dropped tool's routes into the kept t
 
 Nothing else is fixed: a request no tool calls still fails the draft (golden INJ-04), and so does the
 form of a request unit, and so does a pair of tools that only looks alike. On the demostore draft
-(2026-11-04) code drops three exact duplicates and skips two filter-form copies; three pairs keep their
-error (other price limits, an integer id and a text slug). Tests: `tests/test_leftovers.py`,
+(2026-11-04) code dropped three exact duplicates and skipped two filter-form copies; a pair with an integer id and a text
+slug keeps its error. In the unit flow, a main job follows its tool when a repair gives that tool a new name (`unit_flow._follow_jobs`). Tests: `tests/test_leftovers.py`,
 and `test_a_duplicate_left_after_the_repairs_is_dropped_by_code` in `tests/test_unit_flow.py`.
 
 ## Repair after replay (`repair.py`, #486)
@@ -3222,6 +3291,17 @@ name (or `scan-result:`). An empty list means every claim traces back to the sit
   a field (`input discount_code is not mapped to a form field`: it would be silently ignored), and
   every required, non-hidden form field is mapped (`required form field phone is not mapped`: the
   browser would block the submit). A file field has its own rule (next item).
+- **A field only the page's own code asks for** (`_asked_by_page`, for a `declarative_form` and for a tool that gets
+  a form ready). Example: a branch page's contact form had no `required` on its consent box, so the tool had no
+  input for it, the page refused each send, and its error was hidden. A field counts as required too when: its
+  label, its placeholder or a list's first option has one star at the start or the end (`*Choose a branch`; `**` is a
+  footnote); or the same field is `required` in a copy of the form on another page (the same form and submit
+  selectors); or it is a list with no choice yet, which the page fills after another choice; or a list whose first
+  choice is empty ("Choose a showroom"), in a form that sends something. Not when the page says
+  "optional", when it is a password or card field, or when it has no `css_selector` (no tool can fill it). The last three
+  signs are no proof, so a review note that names the tool and the field frees the tool; a star has no such way out.
+- **Two forms of one page with the same labels** are two forms: a step belongs to the form its recorded selector is
+  inside of, else to the one the tool cites. So a wrong citation does not hide a missing field.
 - **A dom_simulation that gets a form ready** (a `consequential` tool that fills two fields or more of one form)
   fills each required field a person sees too: on a real site the demo visit tool filled name, phone,
   email and outlet but not the required consent box, so the person's Send still failed
@@ -4093,6 +4173,10 @@ name (or `scan-result:`). An empty list means every claim traces back to the sit
       (`form_submit_target`), as before: the form's method (any case), the same origin, and its
       action path; any path with that method when the form posts to its own page; anything for a JS
       form with no method or action.
+  An api_call that only gets the choices of a list of the form does not count (`units.fills_a_list`): a contact page asked
+  for its branches with `val=27`, a choice of its subject list, and no name or phone. That request took the place of
+  the Send, so the contact form got no tool. This holds only when every recorded request with the same method, route,
+  host and body keys gets a list, and never for a form whose own action names another address.
   A `bridge_call` does not count. A skip still covers as before. A `submit_request_ids` list that
   names a request the map does not have is read as absent (`units.submit_list`), for both rules:
   the guess decides.
@@ -4137,7 +4221,7 @@ the rules in this order. Errors come out in the same order as before the split.
 | `__init__.py` | The entry point `validate_scan_result`, and the names other files import |
 | `context.py` | `Draft` and `draft_context`: the values every rule reads, made once |
 | `common.py` | Shared helpers: path and route normalising, route limits, placeholders, review notes and skips (`CODE_NOTE`), verbs |
-| `css.py` | Selector keys (`selector_key`) and the index of recorded step selectors |
+| `css.py` | Selector keys (`selector_key`; each selector is read once in a process and its keys are kept, because one check of a large site map asks for the same ones over a million times) and the index of recorded step selectors |
 | `api.py` | An `api_call` (and a `bridge_call`): path, method, keys, host, encoding, body |
 | `output.py` | The `output` of an `api_call` (#4): only a read, only saved fields, never a secret |
 | `auth.py` | The `auth` block, its evidence, CSRF tokens |
@@ -4360,7 +4444,7 @@ code: checklist (shop): no tool get_product (read one product's details); make i
 | `cli.py` | The `webmcp-forge-draft` command, options, run settings (`make_llm`), exit codes, writes the draft and the transcript; `read_site_map` and `save_draft`, shared with agent mode; sends `prompt`, `site` and `finish` to `agent_mode.py` |
 | `agent_mode.py` | Agent mode (see "Agent mode: your own agent is the model"): `prompt`, `site` and `finish`, for a coding agent that does the model's work |
 | `agent.py` | The single flow: build the agent, caching, usage counting, the `ValidateDraft` graph step (a `fix` function first, `fix_draft`: account, session and never_touch tools moved to `skipped`, `account_skips.py`, then routes spelled as observed, `route_text.py`, then a form tool's routes from the pages its form was seen on, `form_routes.py`, then the fixed path of an owner-listed read POST, `read_post_paths.py`, then no routes for an `api_call` tool that reads nothing from the page, `api_routes.py`, then sibling routes made a family route, `family_routes.py`, then select options from the form, `select_options.py`, then for a whole draft a `code: ` skip per login/logout link it does not name, `auth_skips.py`, a `go_to_login` tool per log-in or sign-up page no tool goes to, `login_pages.py`, and per write task a read-scope explorer run left out, `scope_skips.py`; then validate and one repair round; a `check` function replaces the whole-draft check in the unit flow), `run_to_answer` (one reminder when the model ends without its answer tool), the `max_tokens` stop, Bedrock errors, `AgentError` (with the conversation so far), `number_rescans` (#56), `final_draft` (the last steps on a whole answer: fixes, `scan`, checks, notes; agent mode uses it too) |
-| `leftovers.py` | What code fixes after the last repair round: drops exact duplicates and skips form units no tool sends (`settle_leftovers`, `join_duplicate`; see "What code fixes after the last repair round") |
+| `leftovers.py` | What code fixes after the last repair round: drops duplicates and skips form units no tool sends (`settle_leftovers`, `join_duplicate`; see "What code fixes after the last repair round") |
 | `unit_flow.py` | The unit flow (`--flow units`): understand, one call per unit in parallel (plus one `FlowUnit` per explorer design), merge, final check with per-unit repair; `CoreCachePoint`, the Bedrock cache point after the core rules (#661) |
 | `repair.py` | Repair after replay (#486): `repair_draft` fixes only the tools `webmcp-forge-replay` failed, `RepairAnswer`, the change notes |
 | `fallbacks.py` | Fallback selectors (#497): `fill_fallback_selectors` copies the site map's fallbacks into the read tools, `fallback_errors` is the validator's check (see "Fallback selectors are written by code") |
@@ -4374,6 +4458,7 @@ code: checklist (shop): no tool get_product (read one product's details); make i
 | `tools.py` | Wraps the queries as LangChain tools (the flow tools only for a map with flows or steps); caps output and pages lists |
 | `schema_gen.py` | Deterministic base input schemas and request templates from recorded requests, and the dotted key lists the validator compares (`body_keys`, `template_keys`) |
 | `validate/` | The anti-hallucination checks above, one file for each subject (see "Where each rule is"), and the proof that a DOM tool's steps hold on every page of a family route (`validate/families.py`, `_dom_family_errors`, #262; `family_routes.py` uses the same helpers) |
+| `paging_inputs.py` | Makes a page number and a page size optional whole numbers, before the check (#3) |
 | `select_options.py` | Sets a select input's `enum` from the form field it fills, before the check; its review notes start with `code: ` and count for no rule (see "Select options are filled by code") |
 | `route_text.py` | Shows paths decoded to the model (`readable`) and spells the paths it wrote the site map's way, before the check (`fix_routes`; see "Readable paths, spelled back by code") |
 | `form_routes.py` | Moves a DOM tool to the pages where its first step was recorded when it lists only wrong ones (#6). Fills `available_on` of a `declarative_form` tool that has none with the routes of the pages where its form was seen (#442): only an id `form_selector`, only literal routes, not for a form on more than half the pages or on more than 10 routes, and only when it adds no validator error; and takes out of `available_on` each listed route whose form lacks a field the tool fills, when the validator says so (`full_form_routes`); a `code: ` note per change |

@@ -8,11 +8,12 @@ from typing import Any
 from urllib.parse import parse_qsl, urljoin, urlsplit
 
 from webmcp_forge_schema.selectors import is_pure_css
+from webmcp_forge_schema.templating import path_template
 from ..site_index import is_file_field, link_field, says_optional
 
-from .common import _names, _routes_overlap, _same_element, literal_path, sorted_query
+from .common import _names, _norm_route, _routes_overlap, _same_element, literal_path, sorted_query
 from .css import _SelectorIndex, _css_escape, _css_string, _selector_keys, selector_key
-from .forms import _unmapped_required_fields
+from .forms import ASKED_HINT, _asked_by_page, _unmapped_required_fields
 from .steps import _walk_recorded
 
 
@@ -322,6 +323,14 @@ def _other_choice_errors(step: str, fld: dict[str, Any], form: dict[str, Any], c
     return []
 
 
+def _covers_page(route: str, page_route: str, exact: set[str] | None) -> bool:
+    """The tool's route reaches the page. The own route of a scanned page is that page only: /ride-school/ is not a page
+    of /{id}-{slug}/."""
+    if "{" not in route and _norm_route(route) in (exact or ()):
+        return _norm_route(route) == _norm_route(page_route)
+    return _routes_overlap(route, page_route)
+
+
 def _file_step_errors(name: str, tool: dict[str, Any], ev: dict[str, Any], site_map: dict[str, Any],
                       steps_index: _SelectorIndex, page_routes: dict[str, str], review_notes: list[str],
                       known_exact_routes: set[str] | None = None) -> list[str]:
@@ -360,6 +369,8 @@ def _file_step_errors(name: str, tool: dict[str, Any], ev: dict[str, Any], site_
     for f in forms:
         by_page.setdefault(f["page_id"], []).extend(f["fields"])
     page_urls = {p["id"]: p.get("url") or "" for p in site_map["pages"]}
+    # a page is named by its route and by its own address (an old map: /{slug} for /about-us)
+    own_routes = {i: {page_routes.get(i, ""), path_template(url)} if url else {page_routes.get(i, "")} for i, url in page_urls.items()}
     endpoints = {id(f): _form_endpoints(f, requests, page_urls.get(f["page_id"], "")) for f in forms}
     sent_by: dict[str, set[tuple[str, str, str, str]]] = {}  # recorded step or action id -> what it sent
     for r in requests:
@@ -407,6 +418,15 @@ def _file_step_errors(name: str, tool: dict[str, Any], ev: dict[str, Any], site_
             return True
         return any(_sends_form(sent, f, *endpoints[id(f)]) for sent in sent_by.get(item["id"], set()))
 
+    def one_per_page(ids: set[str], selector: str) -> set[str]:
+        """One element is in one form, but two forms of a page may have the same labels: on each page, the form the
+        recorded selector is inside of, else the ones the tool cites, else all."""
+        kept: set[str] = set()
+        for page in {by_id[i]["page_id"] for i in ids}:
+            here = {i for i in ids if by_id[i]["page_id"] == page}
+            kept |= {i for i in here if _inside_form(selector, by_id[i]) is not None} or here & cited or here
+        return kept
+
     def find(sel: str, scope: list[dict[str, Any]], recorded: list[dict[str, Any]]):
         pairs = [({f["id"]}, fld) for f in scope for fld in f["fields"]
                  if _means_field(sel, fld, by_page[f["page_id"]])]
@@ -414,7 +434,7 @@ def _file_step_errors(name: str, tool: dict[str, Any], ev: dict[str, Any], site_
             # A recorded click is linked too (selector, name or label), but only to a file box.
             link = link_field(s if s["kind"] in ("fill", "select") else {**s, "kind": "fill"}, forms)
             if link is not None and (s["kind"] in ("fill", "select") or is_file_field(link["field"])):
-                pairs.append(({link["form"]["id"], *link["same_in"]}, link["field"]))
+                pairs.append((one_per_page({link["form"]["id"], *link["same_in"]}, s.get("css_selector") or ""), link["field"]))
         submitted: list[dict[str, Any]] = []
         controls = recorded + [a for a in site_map["actions"] if _same_element(sel, a.get("css_selector"))
                                or (a.get("css_selector") and _same_element(a["css_selector"], sel))]
@@ -435,7 +455,7 @@ def _file_step_errors(name: str, tool: dict[str, Any], ev: dict[str, Any], site_
         if not sel or st["op"] not in ("fill", "select", "click"):
             continue
         on_routes = forms if routes is None else [
-            f for f in forms if any(_routes_overlap(r, page_routes.get(f["page_id"], "")) for r in routes)]
+            f for f in forms if any(_covers_page(r, own, known_exact_routes) for r in routes for own in own_routes.get(f["page_id"], {""}))]
         pairs, submitted = find(sel, on_routes, recorded if routes is None else here)
         if routes is not None and not (pairs or submitted or here):
             pairs, submitted = find(sel, forms, recorded)
@@ -476,7 +496,8 @@ def _file_step_errors(name: str, tool: dict[str, Any], ev: dict[str, Any], site_
         form = by_id.get(form_id)
         if form is None or len(done) < 2:
             continue
-        for fld in _unmapped_required_fields(form, set()):
+        same = [f for f in forms if _same_form(f, form)]
+        for fld in _unmapped_required_fields(form, set(), lambda x: _asked_by_page(name, x, same, review_notes)):
             # a card field is the person's to type (sensitive), and no tool may fill a password (account_skips.py: a
             # waitlist asks for one from customers only); a field the page shows for some choices only
             # (loaded_by_page.what "field") may not be there for the tool's choice, unless its `when` is that choice
@@ -486,7 +507,7 @@ def _file_step_errors(name: str, tool: dict[str, Any], ev: dict[str, Any], site_
                     and (loaded.get("what") != "field" or (when and when <= chosen.get(form_id, {}).items()))):
                 key = (fld["name"], fld.get("css_selector") or fld.get("selector") or "")
                 left.setdefault(key, []).append(form_id)
-                hints.setdefault(key, _required_hint(fld, form))
+                hints.setdefault(key, _required_hint(fld, form) + ("" if fld.get("required") else f"; {ASKED_HINT}"))
     for (field, sel), ids in left.items():
         where = f"form {ids[0]}" + (f" (and {len(ids) - 1} more copies)" if len(ids) > 1 else "")
         errors.append(f"{name}: fills {where} but not its required field {field} ({sel}); fill it too "

@@ -359,8 +359,9 @@ def loader_page(loader_browser) -> Iterator[Callable[..., object]]:
         context.add_init_script(STUB_SCRIPT)
         if not native:
             context.add_init_script("delete document.modelContext;")
-        if options is not None:
-            context.add_init_script(f"window.__webmcpForgeLoaderOptions = {json.dumps(options)};")
+        # #3: a click that changes nothing is waited for; short here, so the old tests stay fast
+        loader_options = {"changeWaitMs": 300, **(options or {})}
+        context.add_init_script(f"window.__webmcpForgeLoaderOptions = {json.dumps(loader_options)};")
         if init_script is not None:
             context.add_init_script(init_script)
         page = context.new_page()

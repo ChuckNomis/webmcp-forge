@@ -118,7 +118,11 @@
     return false;
   }
 
-  function alikeSelector(el) {
+  // One list first; then a list the page splits into sections (the models of each category, each in a box of one class).
+  function alikeSelector(el) { return alikeIn(el, false) || alikeIn(el, true); }
+
+  // `sections`: the visible matches may be in several parents, when these parents share a class with the block's own one.
+  function alikeIn(el, sections) {
     var node = el;
     for (var lvl = 0; node && node.parentElement && node !== document.body && lvl < 5; lvl++, node = node.parentElement) {
       var parent = node.parentElement;
@@ -140,6 +144,12 @@
           var vm = visibleMatches(sel);
           if (vm.length === alike.length && vm.every(function (m) { return alike.indexOf(m) >= 0; })) {
             return { selector: sel, count: alike.length };
+          }
+          if (sections && vm.length > alike.length && alike.every(function (m) { return vm.indexOf(m) >= 0; }) &&
+              !(lvl >= 3 && vm.some(hidesText)) && stable(parent, true).some(function (box) {
+                return box.indexOf('.') > 0 && vm.every(function (m) { return m.parentElement.matches(box); });
+              })) {
+            return { selector: sel, count: vm.length };
           }
         }
       }
@@ -212,7 +222,8 @@
     }
     if (!el) {
       return { refused: 'the words were not found in the visible text of the page' +
-               (ends ? ' (ends_with must come after starts_with)' : '') + '; give them as the page shows them' };
+               (ends ? ' (ends_with must come after starts_with)' : '') + '; give them as the page shows them ' +
+               '(the name of an image in the snapshot is not text of the page)' };
     }
     var alike = null;
     var whole = false;   // every items of the marked list: the words span them, so the joined texts hold them

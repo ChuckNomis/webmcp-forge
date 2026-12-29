@@ -312,14 +312,14 @@ comment, and run the build. It writes `loader/webmcp-forge-loader.js`, the file 
 the same code with its comments was 67,789.
 
 ```bash
-uv run webmcp-forge-publish build-loader            # wrote loader/webmcp-forge-loader.js from loader/src (18 parts, 141,311 bytes, 39,088 bytes gzipped)
+uv run webmcp-forge-publish build-loader            # wrote loader/webmcp-forge-loader.js from loader/src (19 parts, 163,246 bytes, 45,355 bytes gzipped)
 uv run webmcp-forge-publish build-loader --check    # loader/webmcp-forge-loader.js is up to date (...); exit 1 when it is not, and nothing is written
 ```
 
 What it does:
 
 - It reads every `*.js` file in the source folder (`--src DIR`, default `loader/src/` of this repo) and joins them in
-  name order: 18 parts since #721, `00-start.js` to `17-main.js` (the table is in "Change the loader: the source and
+  name order: 19 parts since #3, `00-start.js` to `17-main.js` (the table is in "Change the loader: the source and
   the build" in `../loader-tests/README.md`). The files share one scope, so they are not modules.
 - It removes each line that is only a comment (`//` after spaces), and keeps everything else as it is: a comment after
   code, blank lines, the indentation, the names. It does not minify, so a site owner can still read the file.

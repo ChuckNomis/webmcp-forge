@@ -10,7 +10,7 @@ from urllib.parse import parse_qsl, urlsplit
 from webmcp_forge_schema.selectors import is_pure_css
 from webmcp_forge_schema.sites import split_target
 from webmcp_forge_schema.templating import path_template
-from webmcp_forge_schema.units import (Unit, body_action, build_units, form_key, form_submit_target, graphql_ops, is_form_submit,
+from webmcp_forge_schema.units import (Unit, body_action, build_units, fills_a_list, form_key, form_submit_target, graphql_ops, is_form_submit,
                                  method_fits, request_families, same_origin, submit_list, unit_route, url_origin)
 from ..prompts import main_jobs
 from ..site_index import is_fixed_check, is_tool_design, payment_stop
@@ -299,6 +299,12 @@ def _api_call_submits(req: dict[str, Any], form: dict[str, Any], page_url: str,
         listed += [{**r, "path_template": (families or {})[r["id"]]} for r in listed if r["id"] in (families or {})]
         return _sends_a_listed(form, listed, req["method"], req["path"], goes_to, page_url,
                                _api_query_operation(req.get("query")), _api_op_names(req))
+    body = req.get("body")
+    alike = [r for r in requests.values() if isinstance(body, dict) and r["method"] == req["method"].upper()
+             and _same_route(r["path_template"], req["path"]) and same_origin(url_origin(goes_to), url_origin(r.get("url") or ""))
+             and set(body) == {k for k, _ in parse_qsl(r.get("request_body_sample") or "", keep_blank_values=True)}]
+    if alike and all(fills_a_list(form, r, page_url) for r in alike):
+        return False  # it gets the branches for a subject, it does not send the message
     target = form_submit_target(form, page_url)
     if target is None:
         return True

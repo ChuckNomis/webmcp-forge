@@ -479,6 +479,7 @@
     const named = new Set(boxRisks.filter((reason) => reason !== TOO_MUCH_TO_CHECK));
     if (wasCancelled(client)) return { ok: false, error: "cancelled" };
 
+    const atStart = pageLines();                        // #3: the answer tells what the form's own check wrote on the page
     // Fill in order. A field that is not there yet (an option or a box the page adds after another choice)
     // is tried again after the others, until FIELD_WAIT_MS passes without any progress.
     const filled = [];
@@ -542,18 +543,71 @@
     }
     if (sendMarked(form)) return { ok: false, error: formRefusal(form) };
 
-    // the tool stays busy until the form is submitted, and while the page load the submit starts runs
-    hold(sleep(SUBMIT_DELAY_MS).then(() => {
-      if (!form.isConnected) return undefined;
-      // Known limit: the answer (submitted: true) has already gone to the agent; only the console says so
-      if (sendMarked(form)) { console.warn(LOG, `${tool.name}: not sent: ${formRefusal(form)}`); return undefined; }
-      return holdWhileLeaving(() => {
-        try { formCall(form, "requestSubmit"); } catch (err) { console.warn(LOG, `${tool.name}: could not submit the form:`, err); }
-      });
-    }));
     const result = { ok: true, submitted: true, filled };
     if (ignored.length) result.ignored = ignored;
     if (emptied.length) result.emptied_by_page = emptied;
-    return result;
+    const boxes = () => steps.flatMap((name) => { try { return queryAll(form, pick(form, mapping[name])); } catch { return []; } });
+    const atLast = { lines: pageLines(), errors: fieldErrors(boxes()) };
+    const leaving = watchLeaving();
+    try {
+      const said = submitToPage(form);
+      if (said === "leaves") {
+        // the tool stays busy until the form is sent, and while the page load that starts runs
+        hold(sleep(SUBMIT_DELAY_MS).then(() => {
+          if (!form.isConnected) return undefined;
+          // Known limit: the answer (submitted: true) has already gone to the agent; only the console says so
+          if (sendMarked(form)) { console.warn(LOG, `${tool.name}: not sent: ${formRefusal(form)}`); return undefined; }
+          return holdWhileLeaving(() => {
+            try { formCall(form, "submit"); } catch (err) { console.warn(LOG, `${tool.name}: could not submit the form:`, err); }
+          });
+        }));
+      } else if (said === "left") {
+        hold(sleep(FETCH_TIMEOUT_MS));
+      } else {
+        await waitForChange(atLast, CHANGE_WAIT_MS, callSignal(client), leaving, boxes);
+        if (wasCancelled(client)) return { ok: false, error: "cancelled after the form was submitted", filled };
+        Object.assign(result, pageReport(atStart, boxes(), "the form was submitted, but the page shows an error, so it may not be sent: see data.page_errors"));
+      }
+      return result;
+    } catch (err) {
+      console.warn(LOG, `${tool.name}: could not submit the form:`, err);
+      return { ok: false, error: "the form could not be submitted" };
+    } finally {
+      leaving.stop();
+    }
+  }
+
+  // Submits the form the way a person does, so the page's own code hears it once, and says what follows:
+  // "handled": the page's code took it (preventDefault), so the page stays and can show an error or a thank-you.
+  // "leaves": the browser would now open the form's address. It is stopped here, and the caller sends the form a moment
+  // later with submit(), which tells the page nothing a second time. "left": the page's code kept the event from
+  // getting here, so the browser is already on its way.
+  function submitToPage(form) {
+    const root = rootOf(form);
+    const top = root instanceof ShadowRoot ? root : window;        // a submit does not come out of a shadow root
+    let event = null;
+    let answer = null;
+    const first = (e) => { if (e.target === form || e.composedPath()[0] === form) event = e; };
+    // The page's code can open an address and let the form go too: the browser then lets the form win. Stopped here and
+    // sent later, the form would lose, so it is left alone ("left").
+    let moving = false;
+    const onNavigate = () => { moving = true; };
+    const last = (e) => {
+      if (e !== event || moving) return;
+      answer = e.defaultPrevented ? "handled" : "leaves";
+      if (answer === "handled") return;
+      e.preventDefault();
+      // a listener the page added during this very submit comes after this one: its preventDefault still counts
+      Object.defineProperty(e, "preventDefault", { configurable: true, value: () => { answer = "handled"; } });
+    };
+    window.navigation?.addEventListener?.("navigate", onNavigate);
+    top.addEventListener("submit", first, true);
+    top.addEventListener("submit", last);
+    try { formCall(form, "requestSubmit"); } finally {
+      window.navigation?.removeEventListener?.("navigate", onNavigate);
+      top.removeEventListener("submit", first, true);
+      top.removeEventListener("submit", last);
+    }
+    return answer ?? (event && !event.defaultPrevented ? "left" : "handled");
   }
 

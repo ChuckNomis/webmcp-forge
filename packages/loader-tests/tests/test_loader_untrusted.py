@@ -92,18 +92,20 @@ def test_a_manifest_cannot_turn_the_hint_off(loader_page, claim):
 
 
 def test_a_tool_that_cannot_return_site_text_gets_no_hint_of_its_own(loader_page):
-    clicks = dom_tool([step("click", "#search"), step("wait_for", ".room-card")], name="click_only")
-    page = open_dom(loader_page, clicks, form_tool(), body=HANDLED + "<button id=search></button>")
+    waits = dom_tool([step("wait_for", ".room-card")], name="wait_only")   # a click tells what changed (#3)
+    page = open_dom(loader_page, waits, form_tool(), body=HANDLED)
 
     got = hints(page)
 
-    assert got["click_only"] == {} and got["send_message"] == {}
+    assert got["wait_only"] == {}
+    assert got["send_message"] == {"untrustedContentHint": True}      # it tells what the page wrote on the submit (#3)
 
 
 def test_a_manifest_may_turn_the_hint_on_for_any_tool(loader_page):
-    page = open_dom(loader_page, with_hint(form_tool(), True), body=HANDLED)
+    waits = dom_tool([step("wait_for", ".room-card")], name="wait_only")
+    page = open_dom(loader_page, with_hint(waits, True), body=HANDLED)
 
-    assert hints(page)["send_message"] == {"untrustedContentHint": True}
+    assert hints(page)["wait_only"] == {"untrustedContentHint": True}
 
 
 # ---- 2. the answer says where its text came from ----
