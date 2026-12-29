@@ -2620,7 +2620,7 @@ the whole draft, because the merge joins a dropped tool's routes into the kept t
 Nothing else is fixed: a request no tool calls still fails the draft (golden INJ-04), and so does the
 form of a request unit, and so does a pair of tools that only looks alike. On the demostore draft
 (2026-11-04) code dropped three exact duplicates and skipped two filter-form copies; a pair with an integer id and a text
-slug keeps its error. In the unit flow, a main job follows its tool when a repair gives that tool a new name (`unit_flow._follow_jobs`). Tests: `tests/test_leftovers.py`,
+slug keeps its error. In the unit flow, a main job follows its tool too (see "The owner's main jobs"). Tests: `tests/test_leftovers.py`,
 and `test_a_duplicate_left_after_the_repairs_is_dropped_by_code` in `tests/test_unit_flow.py`.
 
 ## Repair after replay (`repair.py`, #486)
@@ -2709,8 +2709,21 @@ each job, which tool does it or why none does:
   when there are main jobs.
 - Validator (`job_errors`, whole draft only): a job with no entry, an entry with neither `tool` nor
   `skip`, or a `tool` that is not in the draft is `scan-result: main job '...' has no tool and no named skip in job_coverage`
-  (or `... names tool X, which is not in the draft`). In the unit flow such an error names no unit, so it
-  is not repaired by a unit call; it stays in `validation_errors` (exit 3) for the reviewer.
+  (or `... names tool X, which is not in the draft`). In the unit flow such an error names no unit, so a unit call
+  does not repair it.
+- **When the tools change after the merge step named them (#9, unit flow).** Example: a ticket site's draft said that
+  `prepare_waitlist_registration` does the waitlist job. The last repair left that tool out, and its copy
+  `prepare_waitlist_details` came back. The job kept the old name, so `publish` refused the draft. Now:
+  - Code moves the job when it knows the new tool: a drop with a `kept` tool, a rename, a tool that a longer tool covers
+    (`_move_jobs`), a repaired tool with a new name and the same action, or the one copy that comes back (`_follow_jobs`).
+  - A drop that the same merge answer speaks against is not applied (`_denied_drops`): it names no tool that stays, and a
+    main job or another drop's `kept` names the tool. A real answer dropped `list_events` with the reason "It is not to
+    be dropped". The error goes back once, and after that it is a review note.
+  - When a job still names no tool of the draft, the merge step's model gets one question with the final list of tools. It
+    names a tool or a skip with a reason. Only the jobs with an error are taken from that answer (`_take_jobs`), and a
+    name that is not in the draft is not taken. Code never guesses a tool. The question counts in `repairs`. There is
+    none with `max_repairs` 0 or when the merge step failed.
+  - What is still wrong stays in `validation_errors` (exit 3) for the reviewer. Tests: `tests/test_job_names.py`.
 - Code saves the jobs in the draft (`scan.main_jobs`, from `_with_scan`), so the review page and
   `webmcp-forge-publish publish` run the same check later with the scanner's own site map. Entries must have
   exactly one non-blank `tool` or `skip` (schema), one entry per job (a repeated job is an error). Whether a
