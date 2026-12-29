@@ -316,6 +316,17 @@
     }
 
     // 3. Run them in order. The time limit is for the whole call and starts after the person said yes.
+    const reports = reportsChanges(tool);                          // #3: it tells what the steps changed on the page
+    const atStart = reports ? pageLines() : [];
+    const lastActing = prepared.findLast((p) => !skip(p) && acts(p));
+    const filled = () => prepared.filter((p) => !skip(p) && fills(p)).flatMap(matches);
+    let atLast;                                                    // the page just before the last step that acts
+    const lookBefore = (p) => {
+      if (!reports || p !== lastActing) return;
+      atLast = { lines: pageLines(), errors: fieldErrors(filled()) };
+      leaving.refused = false;
+    };
+    const leaving = watchLeaving();
     let signal = callSignal(client);                               // a new one after a yes in the middle of the run
     const stopped = () => (signal.aborted ? (wasCancelled(client) ? "cancelled" : "timeout") : null);
     const extracted = [];
@@ -369,11 +380,13 @@
             plan = await untilReady(() => planOf(p, true), wait, stopped);
           }
           if (p.s.op === "click" || p.s.op === "open") {
+            lookBefore(p);
             plan.click();
             if (entered) entered.clicked = true;                  // a suggestion was chosen: the box is still entered
           } else {
             const next = nextActing(p);
             const shown = plan.leave && !fills(next) ? shownBefore(p) : new Set();   // before the typing
+            lookBefore(p);
             plan.apply(false);
             if (plan.finish) typedEditors.push(plan);
             if (plan.settle) await plan.settle();                   // a rich-text editor may draw the text a moment later (#561)
@@ -431,11 +444,23 @@
       return failed(firstExtract, `${firstExtract.label} found nothing to read within ${WAIT_FOR_MS} ms: the page may still be loading, or has nothing there`);
     }
     const result = { ok: true, steps: completed };
+    if (reports && lastActing) {
+      const news = (waitMs) => waitForChange(atLast, waitMs, signal, leaving, filled);
+      // Many pages check a box when it is left. A box that brought something up (a suggestion list) stays entered.
+      const early = entered !== null && await news(SETTLE_MS);
+      if (!early && !signal.aborted) {                             // after a cancel the page hears nothing more
+        leaveEntered();
+        await news(fills(lastActing) ? SETTLE_MS : CHANGE_WAIT_MS);
+      }
+      if (wasCancelled(client)) return { ok: false, error: "cancelled", completed };
+      Object.assign(result, pageReport(atStart, filled()));
+    }
     if (extracted.length) result.data = extracted;                 // the page's text: `data`, like every site text (#127)
     if (skipped.length) result.skipped_steps = skipped;
     if (emptied.length) result.emptied_by_page = emptied.sort((a, b) => a - b);   // a box left later is noted later
     return result;
     } finally {
+      leaving.stop();
       for (const plan of typedEditors) plan.finish();             // the person's own focus and selection come back (#561)
     }
   }

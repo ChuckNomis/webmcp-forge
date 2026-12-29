@@ -1,6 +1,7 @@
 """CSS selector keys: two spellings of one selector compare equal; the index of recorded step selectors."""
 from __future__ import annotations
 
+import functools
 import re
 from typing import Any
 
@@ -140,6 +141,7 @@ def _attr_key(inner: str) -> str:
     return f"{_css_escape(name)}{op.group(0)}{_css_string(value)}{flag}"
 
 
+@functools.cache   # one check of a large site asks for the same 2,000 selectors over a million times
 def _selector_keys(selector: str) -> tuple[str, str]:
     """(key, loose key) of a CSS selector; see selector_key. The loose key also drops a tag name in
     front of the last part (`div > button.book` -> `div > .book`). A selector into shadow roots (#690:

@@ -781,6 +781,8 @@ def _scoped_submit_css(page: Page, submit: dict[str, Any], form_css: str | None)
     typ = (submit["attrs"].get("type") or "").strip().lower()
     rungs = ([f"{form_css} {tag}[type={quote(typ)}]"] if typ and re.fullmatch(r"[a-z]+", typ) else [])
     rungs.append(f"{form_css} {tag}")
+    if (name := submit["attrs"].get("name")) and not looks_secret(name):   # the second list of a form: `form select` finds two
+        rungs.append(f"{form_css} {tag}[name={quote(name)}]")
     for sel in rungs:
         if not is_pure_css(sel):
             continue

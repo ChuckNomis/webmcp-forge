@@ -58,7 +58,9 @@ BASE = "/__webmcp-forge/"
 
 # Like Chrome: registerTool keeps the tool where the replay can call it.
 STUB = "window.__tools = {}; document.modelContext = { registerTool(t) { window.__tools[t.name] = t; } };"
+# changeWaitMs 0: the replay reads no page changes (#3), and has its own quiet wait after the call
 LOAD = """() => new Promise((ok, fail) => {
+  window.__webmcpForgeLoaderOptions = { ...window.__webmcpForgeLoaderOptions, changeWaitMs: 0 };
   const s = document.createElement("script");
   s.src = "%sloader/webmcp-forge-loader.js"; s.dataset.siteId = "%s";
   s.onload = ok; s.onerror = () => fail(new Error("the loader did not load (blocked by the page?)"));

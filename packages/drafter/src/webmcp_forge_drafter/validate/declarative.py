@@ -7,8 +7,8 @@ from webmcp_forge_schema.selectors import is_pure_css
 
 from .common import _is_card_field
 from .context import Draft
-from .files import _declarative_file_errors
-from .forms import (_ambiguous_form_errors, _checkbox_boolean_errors, _field_input_errors, _field_selectors,
+from .files import _declarative_file_errors, _same_form
+from .forms import (ASKED_HINT, _ambiguous_form_errors, _asked_by_page, _checkbox_boolean_errors, _field_input_errors, _field_selectors,
                     _fields_reversed, _form_for, _unmapped_required_fields)
 
 
@@ -69,8 +69,10 @@ def declarative_form_errors(c: Draft, tool: dict[str, Any], ev: dict[str, Any], 
             for prop in props:
                 if prop not in action["fields"]:
                     errors.append(f"{name}: input {prop} is not mapped to a form field")
-            for fld in _unmapped_required_fields(form, mapped):
-                errors.append(f"{name}: required form field {fld['name']} is not mapped")
+            copies = [f for f in site_map["forms"] if _same_form(f, form)]
+            for fld in _unmapped_required_fields(form, mapped, lambda x: _asked_by_page(name, x, copies, review_notes)):
+                errors.append(f"{name}: required form field {fld['name']} is not mapped"
+                              + ("" if fld.get("required") else f" ({ASKED_HINT})"))
             for fld in form["fields"]:
                 if fld.get("css_selector") in mapped and _is_card_field(fld):
                     errors.append(f"{name}: raw card field {fld['name']} not allowed; take a payment_method_id")

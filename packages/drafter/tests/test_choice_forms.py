@@ -612,3 +612,73 @@ def test_a_value_with_no_proof_is_left_out_of_the_promoted_choice(example_result
     tool = example_result["manifest"]["tools"][-1]
     assert tool["consequential"] is False and "West" in notes[0]
     assert tool["input_schema"]["properties"]["region"]["enum"] == ["North", "South"]
+
+
+def test_a_choice_proven_on_one_page_only_leaves_the_read_the_other_choices(example_result, site_map):
+    """A chain-store site: the explorer clicked "All" on the first of the two filter pages only, so the whole tool
+    stayed a click tool with no input. Now the regions become the input and "All" stays out."""
+    from webmcp_forge_drafter.choice_reads import fix_choice_reads
+    tool = _two_filter_pages(example_result, site_map, other_options=("North", "South", "All"))
+    site_map["forms"][-2]["fields"][0]["options"] = ["North", "South", "All"]
+    site_map["steps"].append(_click("s7", "All", ["r90"], 'input[data-cat="3"]'))
+    tool["action"]["steps"] = [st for sel in ("1", "2", "3") for st in (
+        {"op": "click", "selector": f'input[data-cat="{sel}"]'}, {"op": "extract", "selector": "li.branch"})]
+    notes = fix_choice_reads(example_result, site_map)
+    assert _tool(example_result)["input_schema"]["properties"]["region"]["enum"] == ["North", "South"]
+    assert "the choices All had no proof" in notes[0]
+    assert [e for e in validate_scan_result(example_result, site_map) if e.startswith("read_branches:")] == []
+
+
+def test_a_choice_that_wrote_on_the_one_page_it_was_clicked_on_keeps_the_clicks(example_result, site_map):
+    """Codex review: "All" sent a POST on the first page and nobody clicked it on the second one."""
+    from webmcp_forge_drafter.choice_reads import fix_choice_reads
+    tool = _two_filter_pages(example_result, site_map, other_options=("North", "South", "All"))
+    site_map["forms"][-2]["fields"][0]["options"] = ["North", "South", "All"]
+    site_map["requests"].append(_request("r95"))
+    site_map["steps"].append(_click("s7", "All", ["r95"], 'input[data-cat="3"]'))
+    tool["action"]["steps"] = [st for sel in ("1", "2", "3") for st in (
+        {"op": "click", "selector": f'input[data-cat="{sel}"]'}, {"op": "extract", "selector": "li.branch"})]
+    assert fix_choice_reads(example_result, site_map) == []
+
+
+def _jump_read(example_result, site_map, read="A bike in 60 payments | Helmets", **action):
+    """A click on a link "#sales" with money words, then a read of the offers: the loader asked "Allow?"."""
+    link = 'a[aria-label="Models on sale: pay in 60 payments"]'
+    site_map["actions"].append({"id": "a90", "page_id": "p1", "selector": link[1:], "css_selector": link[1:],
+                                "role": "link", "text": "Details", "risk": "safe", "clicked": True,
+                                "result": {"navigated_to": None, "request_ids": [], "dom_changed": True},
+                                "fallback_css_selectors": ['a[href="#sales"]']} | action)
+    site_map["pages"][0]["text_excerpt"] = "Sales\nDetails\nA bike in\n60 payments\nHelmets"
+    site_map["steps"] = [_click("s1", "Models on sale: pay in 60 payments", [], link),
+                         {**_click("s2", "offers", []), "kind": "extract", "css_selector": "li.offer", "value": read}]
+    example_result["manifest"]["tools"].append({
+        "name": "view_offers", "description": "View the offers on the sales page.",
+        "input_schema": {"type": "object", "properties": {}, "required": []},
+        "annotations": {"readOnlyHint": False}, "consequential": True, "requires_end_user_approval": True,
+        "approval": {"summary": "Show the offers."}, "available_on": ["/"],
+        "action": {"type": "dom_simulation", "steps": [{"op": "click", "selector": link},
+                                                       {"op": "extract", "selector": "li.offer"}]}})
+    example_result["evidence"]["view_offers"] = {"page_ids": ["p1"], "form_ids": [], "action_ids": [],
+                                                 "request_ids": [], "tier_reason": "x", "confidence": 0.9}
+
+
+def test_a_read_that_first_clicks_a_jump_link_loses_the_click_and_the_question(example_result, site_map):
+    from webmcp_forge_drafter.choice_reads import fix_choice_reads
+    _jump_read(example_result, site_map)
+    notes = fix_choice_reads(example_result, site_map)
+    tool = _tool(example_result, "view_offers")
+    assert tool["action"]["steps"] == [{"op": "extract", "selector": "li.offer"}]
+    assert tool["consequential"] is False and tool["annotations"]["readOnlyHint"] is True and "approval" not in tool
+    assert notes == ["code: view_offers: its clicks only jump to a place on the same page, so they were left out and it "
+                     "is a read (no approval asked)"]
+    assert [e for e in validate_scan_result(example_result, site_map) if e.startswith("view_offers:")] == []
+
+
+@pytest.mark.parametrize("action", [
+    {"read": "An offer that only shows after the click"}, {"read": ""}, {"fallback_css_selectors": ['a[href="/pay"]']}, {"fallback_css_selectors": ['a[href="#"]']}, {"role": "tab"},
+    {"risk": "mutating"}, {"result": {"navigated_to": None, "request_ids": ["r1"], "dom_changed": True}}])
+def test_a_click_that_may_do_more_than_jump_stays(action, example_result, site_map):
+    from webmcp_forge_drafter.choice_reads import fix_choice_reads
+    _jump_read(example_result, site_map, **action)
+    assert fix_choice_reads(example_result, site_map) == []
+    assert _tool(example_result, "view_offers")["consequential"] is True

@@ -286,3 +286,16 @@ def test_a_whole_list_inside_repeated_panels_reads_its_own_items(explorer_browse
     answer = _read(page, "A Haifa street", "A Akko street", True)
     context.close()
     assert "refused" in answer or ("Account" not in answer["text"] and "B Haifa" not in answer["text"]), answer
+
+
+def test_a_list_split_into_sections_is_read_whole(job_page):
+    """The model page of a chain-store site: each category has its own box of cards, and a filter hides some cards."""
+    card = '<div class="card"><a><img alt="Model {0}"></a><div class="text_content"><div class="text"><a class="name">{0}</a></div></div></div>'
+    job_page.set_content("".join(f'<div class="cat"><h2>{c}</h2><div class="box">{"".join(card.format(m) for m in ms)}</div></div>'
+                                 for c, ms in (("Road", ("GB Classic", "Hornet")), ("Sport", ("Fireblade", "Racer")))))
+    got = _read(job_page, "GB Classic", "GB Classic", True)
+    assert (got["css_selector"], got["count"], got["text"]) == ("div.card", 4, "GB Classic | Hornet | Fireblade | Racer")
+    # a card of the same class in another kind of box is not this list
+    job_page.evaluate("() => document.body.insertAdjacentHTML('beforeend', '<div class=\"aside\"><div class=\"card\">An advert</div></div>')")
+    got = _read(job_page, "GB Classic", "GB Classic", True)
+    assert "An advert" not in got.get("text", "")

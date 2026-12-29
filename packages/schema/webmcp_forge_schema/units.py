@@ -12,7 +12,7 @@ from dataclasses import asdict, dataclass, field
 from typing import Any, Literal
 from urllib.parse import parse_qsl, unquote, urljoin, urlsplit
 
-from .bodies import is_form_body
+from .bodies import FORM_MEDIA, is_form_body, media_type
 from .get_verbs import get_verb_risk
 from .templating import FILE_ENDING, path_template
 
@@ -177,6 +177,23 @@ def submit_list(form: dict[str, Any], known_ids: set[str] | None = None) -> list
     return recorded
 
 
+_TYPED = ("text", "email", "tel", "textarea")
+
+
+def fills_a_list(form: dict[str, Any], request: dict[str, Any], page_url: str | None = None) -> bool:
+    """The page asked for a list when a person picked a choice: a contact form with a name and a phone sends only
+    `val=27`, a choice of its subject list, to get the branches. Its Send would hold the typed fields too. Never for a form whose own action names
+    another address: that address says which request is the Send (is_form_submit)."""
+    target = form_submit_target(form, page_url)
+    if target is not None and target[2] is not None:
+        return False
+    if form.get("submitted") or media_type(request.get("content_type")) != FORM_MEDIA[0]:
+        return False
+    pairs = parse_qsl(request.get("request_body_sample") or "", keep_blank_values=True)
+    return (len(pairs) == 1 and pairs[0][1] != "" and any(f.get("type") in _TYPED for f in form["fields"])
+            and any(f.get("type") in ("select", "radio") and pairs[0][1] in (f.get("options") or []) for f in form["fields"]))
+
+
 def is_recorded_submit(form: dict[str, Any], request: dict[str, Any], page_url: str | None = None,
                        known_ids: set[str] | None = None) -> bool:
     """`request` (a site-map request the form set off) is the form's submit.
@@ -187,11 +204,13 @@ def is_recorded_submit(form: dict[str, Any], request: dict[str, Any], page_url: 
     declares a `method` takes only a listed request of that method (any case): golden's review form
     posts, and the GET that reloads the list after the POST is on the list too, but is not the
     submit. Without the list (an older map, or a form never submitted), or with a list naming a
-    request not in `known_ids` (submit_list), the guess of is_form_submit decides, as before."""
+    request not in `known_ids` (submit_list), the guess of is_form_submit decides, but never for a
+    request that only fills a list of the form (fills_a_list)."""
     recorded = submit_list(form, known_ids)
     if recorded is not None:
         return request["id"] in recorded and method_fits(form, request["method"])
-    return is_form_submit(form, request["method"], request["path_template"], page_url, request.get("url"))
+    return (not fills_a_list(form, request, page_url)
+            and is_form_submit(form, request["method"], request["path_template"], page_url, request.get("url")))
 
 
 def _text(action: dict[str, Any]) -> str:

@@ -148,9 +148,9 @@ def test_a_form_stays_busy_until_it_is_submitted(loader_page):
 
     outs = page.evaluate("""async () => {
       const run = () => window.__tools.send_message.execute({ name: "Ann" }).then((o) => JSON.parse(o.content[0].text));
-      const first = await run();
-      const second = await run();                                        // before the submit 250 ms later
-      await new Promise((r) => setTimeout(r, 400));
+      const running = run();
+      const second = await run();                                        // the page's own code has the form, and the tool looks at the page
+      const first = await running;
       const third = await run();
       return [first, second, third];
     }""")
@@ -304,7 +304,7 @@ def test_any_form_runs_once_at_a_time(loader_page):
 
     outs = page.evaluate("""async () => {
       const run = () => window.__tools.send_message.execute({ name: "Ann" }).then((o) => JSON.parse(o.content[0].text));
-      return [await run(), await run()];
+      return Promise.all([run(), run()]);
     }""")
 
     assert outs[0]["ok"] is True and outs[1] == {"ok": False, "error": "already running"}

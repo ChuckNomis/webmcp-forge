@@ -2,7 +2,7 @@
 (() => {
   "use strict";
   const LOG = "[webmcp-forge]";
-  const LOADER_VERSION = "1.2.0";
+  const LOADER_VERSION = "1.3.0";
 
   const ownFetch = window.fetch.bind(window);
   const OwnRequest = window.Request;
@@ -50,6 +50,8 @@
     Number.isFinite(options.waitForMs) && options.waitForMs >= 0 ? options.waitForMs : 5000;
   const SETTLE_MS =
     Number.isFinite(options.settleMs) && options.settleMs >= 0 ? options.settleMs : 1500;
+  const CHANGE_WAIT_MS =
+    Number.isFinite(options.changeWaitMs) && options.changeWaitMs >= 0 ? options.changeWaitMs : 10000;
   const MODEL_CONTEXT_WAIT_MS =
     Number.isFinite(options.modelContextWaitMs) && options.modelContextWaitMs >= 0 ? options.modelContextWaitMs : 1000;
   const PASS_TTL_MS =
@@ -1641,6 +1643,7 @@
     const named = new Set(boxRisks.filter((reason) => reason !== TOO_MUCH_TO_CHECK));
     if (wasCancelled(client)) return { ok: false, error: "cancelled" };
 
+    const atStart = pageLines();                        // #3: the answer tells what the form's own check wrote on the page
     const filled = [];
     const emptied = [];                                 // fields the page emptied after they were filled (see fillPlan)
     let pending = steps;
@@ -1695,17 +1698,62 @@
     }
     if (sendMarked(form)) return { ok: false, error: formRefusal(form) };
 
-    hold(sleep(SUBMIT_DELAY_MS).then(() => {
-      if (!form.isConnected) return undefined;
-      if (sendMarked(form)) { console.warn(LOG, `${tool.name}: not sent: ${formRefusal(form)}`); return undefined; }
-      return holdWhileLeaving(() => {
-        try { formCall(form, "requestSubmit"); } catch (err) { console.warn(LOG, `${tool.name}: could not submit the form:`, err); }
-      });
-    }));
     const result = { ok: true, submitted: true, filled };
     if (ignored.length) result.ignored = ignored;
     if (emptied.length) result.emptied_by_page = emptied;
-    return result;
+    const boxes = () => steps.flatMap((name) => { try { return queryAll(form, pick(form, mapping[name])); } catch { return []; } });
+    const atLast = { lines: pageLines(), errors: fieldErrors(boxes()) };
+    const leaving = watchLeaving();
+    try {
+      const said = submitToPage(form);
+      if (said === "leaves") {
+        hold(sleep(SUBMIT_DELAY_MS).then(() => {
+          if (!form.isConnected) return undefined;
+          if (sendMarked(form)) { console.warn(LOG, `${tool.name}: not sent: ${formRefusal(form)}`); return undefined; }
+          return holdWhileLeaving(() => {
+            try { formCall(form, "submit"); } catch (err) { console.warn(LOG, `${tool.name}: could not submit the form:`, err); }
+          });
+        }));
+      } else if (said === "left") {
+        hold(sleep(FETCH_TIMEOUT_MS));
+      } else {
+        await waitForChange(atLast, CHANGE_WAIT_MS, callSignal(client), leaving, boxes);
+        if (wasCancelled(client)) return { ok: false, error: "cancelled after the form was submitted", filled };
+        Object.assign(result, pageReport(atStart, boxes(), "the form was submitted, but the page shows an error, so it may not be sent: see data.page_errors"));
+      }
+      return result;
+    } catch (err) {
+      console.warn(LOG, `${tool.name}: could not submit the form:`, err);
+      return { ok: false, error: "the form could not be submitted" };
+    } finally {
+      leaving.stop();
+    }
+  }
+
+  function submitToPage(form) {
+    const root = rootOf(form);
+    const top = root instanceof ShadowRoot ? root : window;        // a submit does not come out of a shadow root
+    let event = null;
+    let answer = null;
+    const first = (e) => { if (e.target === form || e.composedPath()[0] === form) event = e; };
+    let moving = false;
+    const onNavigate = () => { moving = true; };
+    const last = (e) => {
+      if (e !== event || moving) return;
+      answer = e.defaultPrevented ? "handled" : "leaves";
+      if (answer === "handled") return;
+      e.preventDefault();
+      Object.defineProperty(e, "preventDefault", { configurable: true, value: () => { answer = "handled"; } });
+    };
+    window.navigation?.addEventListener?.("navigate", onNavigate);
+    top.addEventListener("submit", first, true);
+    top.addEventListener("submit", last);
+    try { formCall(form, "requestSubmit"); } finally {
+      window.navigation?.removeEventListener?.("navigate", onNavigate);
+      top.removeEventListener("submit", first, true);
+      top.removeEventListener("submit", last);
+    }
+    return answer ?? (event && !event.defaultPrevented ? "left" : "handled");
   }
 
 
@@ -1969,6 +2017,17 @@
       return { ok: true, steps: 1, navigated_to: target.pathname + target.search };
     }
 
+    const reports = reportsChanges(tool);                          // #3: it tells what the steps changed on the page
+    const atStart = reports ? pageLines() : [];
+    const lastActing = prepared.findLast((p) => !skip(p) && acts(p));
+    const filled = () => prepared.filter((p) => !skip(p) && fills(p)).flatMap(matches);
+    let atLast;                                                    // the page just before the last step that acts
+    const lookBefore = (p) => {
+      if (!reports || p !== lastActing) return;
+      atLast = { lines: pageLines(), errors: fieldErrors(filled()) };
+      leaving.refused = false;
+    };
+    const leaving = watchLeaving();
     let signal = callSignal(client);                               // a new one after a yes in the middle of the run
     const stopped = () => (signal.aborted ? (wasCancelled(client) ? "cancelled" : "timeout") : null);
     const extracted = [];
@@ -2015,11 +2074,13 @@
             plan = await untilReady(() => planOf(p, true), wait, stopped);
           }
           if (p.s.op === "click" || p.s.op === "open") {
+            lookBefore(p);
             plan.click();
             if (entered) entered.clicked = true;                  // a suggestion was chosen: the box is still entered
           } else {
             const next = nextActing(p);
             const shown = plan.leave && !fills(next) ? shownBefore(p) : new Set();   // before the typing
+            lookBefore(p);
             plan.apply(false);
             if (plan.finish) typedEditors.push(plan);
             if (plan.settle) await plan.settle();                   // a rich-text editor may draw the text a moment later (#561)
@@ -2072,11 +2133,22 @@
       return failed(firstExtract, `${firstExtract.label} found nothing to read within ${WAIT_FOR_MS} ms: the page may still be loading, or has nothing there`);
     }
     const result = { ok: true, steps: completed };
+    if (reports && lastActing) {
+      const news = (waitMs) => waitForChange(atLast, waitMs, signal, leaving, filled);
+      const early = entered !== null && await news(SETTLE_MS);
+      if (!early && !signal.aborted) {                             // after a cancel the page hears nothing more
+        leaveEntered();
+        await news(fills(lastActing) ? SETTLE_MS : CHANGE_WAIT_MS);
+      }
+      if (wasCancelled(client)) return { ok: false, error: "cancelled", completed };
+      Object.assign(result, pageReport(atStart, filled()));
+    }
     if (extracted.length) result.data = extracted;                 // the page's text: `data`, like every site text (#127)
     if (skipped.length) result.skipped_steps = skipped;
     if (emptied.length) result.emptied_by_page = emptied.sort((a, b) => a - b);   // a box left later is noted later
     return result;
     } finally {
+      leaving.stop();
       for (const plan of typedEditors) plan.finish();             // the person's own focus and selection come back (#561)
     }
   }
@@ -2128,6 +2200,145 @@
     dom_simulation: withFallbacks(runDomSimulation),
   };
 
+  const MAX_CHANGES = 40;
+  const MAX_CHANGE_TEXT = 300;
+  const QUIET_MS = 500;
+  const NO_LINES = "script, style, noscript, template, select, textarea, [contenteditable]:not([contenteditable=false])";
+  const LOADING = /^(?:loading|please wait|טוען|אנא המתינו?)(?!\p{L}).{0,20}$/iu;
+  const ACTING = new Set(["fill", "select", "click", "open"]);
+  const tidy = (text) => visible(String(text ?? "")).replace(/\s+/g, " ").trim();
+
+  const reportsChanges = (tool) => {
+    const { type, steps } = tool.action ?? {};
+    if (type === "declarative_form") return true;
+    return type === "dom_simulation" && Array.isArray(steps) && steps.some((s) => ACTING.has(s?.op)) && !steps.some((s) => s?.op === "extract");
+  };
+
+  const openRoot = (el) => (shadowsOwn ? shadowRootOf.call(el) : null);
+
+  function pageLines(top = document.body) {
+    const looks = new Map();                                       // element -> its display: many texts share a block
+    const display = (el) => {
+      if (!looks.has(el)) looks.set(el, getComputedStyle(el).display);
+      return looks.get(el);
+    };
+    const upTo = (el, passes) => { while (passes(display(el)) && composedParent(el)) el = composedParent(el); return el; };
+    const places = new Map();
+    const placeOf = (el) => {
+      if (places.has(el)) return places.get(el);
+      const up = composedParent(el);
+      const from = up ? placeOf(up) : { x: 0, y: 0, gone: false };
+      const style = getComputedStyle(el);
+      const still = !up || style.position === "fixed";
+      const box = el !== document.body && !["inline", "contents"].includes(style.display) && style.overflow !== "visible";
+      const place = {
+        x: still ? 0 : from.x + up.scrollLeft,
+        y: still ? 0 : from.y + up.scrollTop,
+        gone: from.gone || attr(el, "aria-hidden") === "true" || (box && (el.clientHeight <= 1 || el.clientWidth <= 1)),
+      };
+      places.set(el, place);
+      return place;
+    };
+    const shown = (parent) => {
+      if (matchesOf.call(parent, "details:not([open])")) return false;   // its own text; checkVisibility knows of its elements
+      const el = upTo(parent, (d) => d === "contents");
+      const { x, y, gone } = placeOf(el);
+      const rect = el.getBoundingClientRect();
+      return !gone && el.checkVisibility({ opacityProperty: true, visibilityProperty: true })
+        && rect.width > 1 && rect.height > 1 && rect.right + x > 0 && rect.bottom + y > 0;
+    };
+    const lines = [];
+    const add = (text, parent) => {
+      if (!text.data.trim() || (openRoot(parent) && !text.assignedSlot)) return;
+      if (!shown(parent)) return;
+      const block = upTo(parent, (d) => d === "inline" || d === "contents");
+      const alert = closestComposed(parent, '[role="alert"]') !== null;
+      const last = lines.at(-1);
+      if (last?.block === block && last.alert === alert) last.text += text.data;
+      else lines.push({ block, text: text.data, alert, node: text });
+    };
+    const walk = (root) => {
+      const nodes = document.createTreeWalker(root, NodeFilter.SHOW_ELEMENT | NodeFilter.SHOW_TEXT, (node) =>
+        (node instanceof Element && matchesOf.call(node, NO_LINES) ? NodeFilter.FILTER_REJECT : NodeFilter.FILTER_ACCEPT));
+      for (let node = nodes.nextNode(); node; node = nodes.nextNode()) {
+        if (node instanceof Text) add(node, parentOf.call(node) ?? hostOf.call(root));
+        else if (openRoot(node)) walk(openRoot(node));
+      }
+    };
+    walk(top);
+    return lines.map(({ text, alert, node }) => ({ text: tidy(text), alert, node })).filter((line) => line.text);
+  }
+
+  const newLines = (before) => {
+    const known = new Set(before.map((line) => line.text));
+    const nodes = new Set(before.map((line) => line.node));
+    return pageLines().filter((line) => !known.has(line.text) || (line.alert && !nodes.has(line.node)));   // the same error, said again
+  };
+
+  function fieldErrors(fields) {
+    return fields.flatMap((el) => {
+      if (attr(el, "aria-invalid") === "true") {
+        const ids = `${attr(el, "aria-errormessage") ?? ""} ${attr(el, "aria-describedby") ?? ""}`.split(/\s+/).filter(Boolean);
+        const said = ids.map((id) => rootOf(el).getElementById?.(id)).filter(Boolean).flatMap((of) => pageLines(of).map((line) => line.text));
+        if (said.length) return said;
+      }
+      return el.willValidate && !el.validity.valid ? [tidy(el.validationMessage)] : [];
+    }).filter(Boolean);
+  }
+
+  function pageReport(before, fields, errorNote = "the steps ran, but the page shows an error: see data.page_errors") {
+    const lines = newLines(before);
+    const errors = new Set([...fieldErrors(fields), ...lines.filter((line) => line.alert).map((line) => line.text)]);
+    const changes = new Set(lines.map((line) => line.text).filter((text) => !errors.has(text)));
+    const report = {};
+    if (errors.size) report.note = errorNote;
+    if (errors.size > MAX_CHANGES || changes.size > MAX_CHANGES) report.truncated = true;
+    const cut = (texts) => [...texts].slice(0, MAX_CHANGES).map((text) => {
+      if (text.length > MAX_CHANGE_TEXT) report.truncated = true;
+      return shapeText(text, readableCookies()).slice(0, MAX_CHANGE_TEXT);   // masked first: a secret cut in two is not found later
+    });
+    if (errors.size || changes.size) {
+      report.data = { ...(errors.size ? { page_errors: cut(errors) } : {}), ...(changes.size ? { page_changes: cut(changes) } : {}) };
+    }
+    return report;
+  }
+
+  async function waitForChange(before, waitMs, signal, leaving, fields) {
+    const quick = () => [document.body, ...plainAll(document, "*").flatMap((el) => [...(openRoot(el)?.children ?? [])])]
+      .map((el) => el.innerText ?? "").join("\n");
+    const ready = () => {
+      if (queryAll(document, '[aria-busy="true"]').some((el) => !hiding(el, true))) return false;
+      if (newLines(before.lines).some((line) => !LOADING.test(line.text))) return true;
+      return fieldErrors(fields()).some((error) => leaving.refused || !before.errors.includes(error));
+    };
+    const deadline = Date.now() + waitMs;
+    let last = quick();
+    let since = Date.now();
+    while (Date.now() < deadline && !signal.aborted && !leaving.now) {
+      await Promise.race([sleep(100), leaving.soon]);
+      const text = quick();
+      if (text !== last) { last = text; since = Date.now(); }
+      else if (Date.now() - since >= QUIET_MS) {
+        if (ready()) return true;
+        since = Date.now();                                        // aria-busy can end with no new text: look again after the next rest
+      }
+    }
+    return !leaving.now && ready();
+  }
+
+  function watchLeaving() {
+    const leaving = { now: false, refused: false };
+    const refuse = () => { leaving.refused = true; };
+    let tell;
+    leaving.soon = new Promise((resolve) => { tell = () => { leaving.now = true; resolve(); }; });
+    window.addEventListener("beforeunload", tell);
+    document.addEventListener("invalid", refuse, true);
+    leaving.stop = () => {
+      window.removeEventListener("beforeunload", tell);
+      document.removeEventListener("invalid", refuse, true);
+    };
+    return leaving;
+  }
   const MAX_INPUT_PROBLEMS = 10;
   const MAX_CHECK_DEPTH = 8;
   const MAX_CHECK_ITEMS = 1000;
@@ -2471,8 +2682,7 @@
   function returnsSiteText(tool) {
     const action = tool.action ?? {};
     if (action.type === "api_call" || action.type === "bridge_call") return true;
-    if (action.type === "dom_simulation") return Array.isArray(action.steps) && action.steps.some((s) => isObject(s) && s.op === "extract");
-    return false;
+    return reportsChanges(tool) || (action.type === "dom_simulation" && Array.isArray(action.steps) && action.steps.some((s) => isObject(s) && s.op === "extract"));
   }
 
   function toolAnnotations(tool) {

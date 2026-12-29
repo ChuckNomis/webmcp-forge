@@ -13,10 +13,14 @@ So before the draft is validated, code copies a select input's `enum` from the f
 - declarative_form: only an enum the model already wrote is cleaned the same way. No enum is
   added, since a form's list of names can be a catalog that should stay a plain string.
 
-A first option `0` whose label is a heading ("*Tickets*", "- choose -") is the empty choice, so it is no option (#3).
+A first option `0` or `` whose label is a heading ("*Tickets*", "- choose -") is the empty choice, so it is no option
+(#3); so is an empty first option with no label. An empty value with a real label ("All regions") is an option.
 
 A click that takes one of several recorded options (`choices`, #3) with an input that has no enum gets their texts too, but
 not when a text holds a date or a time (that list is old tomorrow).
+
+A yes/no input of a DOM tool on a group selector with one box (a consent box, `[name="f"] [name="spam"]`) becomes the list
+the loader needs: `["on"]` for yes, `[]` for no.
 
 Left alone: a link that is missing or ambiguous, options the page loads after another field
 (`loaded_by_page`), an input also used elsewhere in the action, a list given as `const` or
@@ -35,8 +39,8 @@ from typing import Any, TypeVar
 from pydantic import BaseModel
 from webmcp_forge_schema.templating import path_template
 
-from .site_index import link_field
-from .validate.common import _norm_route
+from .site_index import checkbox_groups, link_field
+from .validate.common import _norm_route, _routes_overlap
 from .validate.steps import _squash
 from .validate import CODE_NOTE, _OPS_FOR_KIND, _WHOLE_PLACEHOLDER, _allowed_choices, _SelectorIndex, _walk_recorded
 
@@ -68,15 +72,37 @@ def _fixed_options(fields: list[dict[str, Any]]) -> tuple[list[str], list[str] |
     options = list(fields[0]["options"])
     labels = next((list(f["option_labels"]) for f in fields
                    if len(f.get("option_labels") or []) == len(options)), None)
-    if labels and len(options) > 1 and options[0] == "0" and _HEADING.match(labels[0]):  # the empty choice of a quantity
-        return options[1:], labels[1:]
+    if _empty_choice(options, labels):
+        return options[1:], labels and labels[1:]
     return options, labels
+
+
+def _empty_choice(options: list[str], labels: list[str] | None) -> bool:
+    if len(options) < 2 or options[0] not in ("0", ""):
+        return False
+    if not labels:
+        return options[0] == ""
+    return bool(_HEADING.match(labels[0])) or not (options[0] or labels[0].strip())
+
+
+def _drop_empty_choice(tool: dict[str, Any], prop: str, schema: dict[str, Any], forms: list[dict[str, Any]]) -> None:
+    """Take "" out of an enum when the recorded steps do not tell which form field it fills (the same form on many pages):
+    then every form field with the selector of the step must have it as its empty choice."""
+    given = schema.get("enum")
+    if not isinstance(given, list) or "" not in given or len(given) < 2:
+        return
+    selectors = {st.get("selector") for st in tool["action"].get("steps") or []
+                 if (m := _WHOLE_PLACEHOLDER.match(str(st.get("value") or ""))) and m.group(1) == prop}
+    fields = [fld for f in forms for fld in f["fields"] if fld.get("type") == "select" and "" in (fld.get("options") or [])
+              and {fld.get("selector"), fld.get("css_selector")} & selectors]
+    if fields and all(_empty_choice(fld["options"], fld.get("option_labels")) for fld in fields):
+        schema["enum"] = [v for v in given if v != ""]
 
 
 def _dom_fields(tool: dict[str, Any], prop: str, steps_index: _SelectorIndex, page_routes: dict[str, str],
                 forms: list[dict[str, Any]]) -> list[dict[str, Any]] | None:
     """The form fields `prop` fills, when it is used only as the whole value of fill/select steps and
-    every recorded step there links to a field. None when it is used another way or a link fails."""
+    every recorded step there links to a field (with no recorded step: the scanned fields with that selector). None when it is used another way or a link fails."""
     uses = 0
     for st in tool["action"]["steps"]:
         uses += sum(m.group(1) == prop for s in st.values() if isinstance(s, str)
@@ -90,8 +116,12 @@ def _dom_fields(tool: dict[str, Any], prop: str, steps_index: _SelectorIndex, pa
         whole += 1
         candidates = [s for s in (here if routes is not None else recorded)
                       if st["op"] in _OPS_FOR_KIND.get(s["kind"], ())]
-        if not candidates:
-            return None
+        if not candidates:  # nobody recorded this selector: the fields the scan saw with it, on the tool's pages
+            seen = [fld for f in forms if routes is None or any(_routes_overlap(r, page_routes.get(f["page_id"], "")) for r in routes)
+                    for fld in f["fields"] if fld.get("css_selector") == st.get("selector")]
+            if not seen:
+                return None
+            fields += seen
         for s in candidates:
             link = link_field(s, forms)
             if link is None:
@@ -191,6 +221,27 @@ def _choice_options(tool: dict[str, Any], prop: str, steps_index: _SelectorIndex
     return [] if uses or any(_DATE_OR_TIME.search(t) for t in labels) else labels
 
 
+_YES_NO = re.compile(r"\b(?:true|false)\b", re.IGNORECASE)
+
+
+def _box_as_list(tool: dict[str, Any], prop: str, schema: dict[str, Any], groups: dict[str, Any]) -> None:
+    """A boolean that only `select` steps on one-box groups use, made the list of values the loader needs."""
+    steps = tool["action"]["steps"]
+    if schema.get("type") != "boolean" or set(schema) - {"type", "title", "description"}:
+        return
+    own = [st for st in steps if (m := _WHOLE_PLACEHOLDER.match(str(st.get("value") or ""))) and m.group(1) == prop]
+    if not own or len(own) != sum(m.group(1) == prop for m in _ANY_PLACEHOLDER.finditer(json.dumps(steps))):
+        return
+    found = [boxes for st in own for _, boxes in groups.get(st.get("selector") or "", ())]
+    values = {o for boxes in found for b in boxes for o in b.get("options") or []}
+    if len(values) != 1 or any(len(boxes) != 1 for boxes in found) or any(st["op"] != "select" or st.get("selector") not in groups for st in own):
+        return
+    value = values.pop()
+    said = [p for p in re.split(r"(?<=[.;])\s+", schema.get("description") or "") if p and not _YES_NO.search(p)]
+    schema.update(type="array", items={"type": "string", "enum": [value]},
+                  description=" ".join([*(p.rstrip(";.") + "." for p in said), f"Give {json.dumps([value])} for yes, [] for no."]))
+
+
 def fill_select_options(tools: list[dict[str, Any]], site_map: dict[str, Any]) -> list[str]:
     """Edit the tools' select inputs in place (see the module text); return the review notes to add."""
     steps_index = _SelectorIndex()
@@ -198,6 +249,7 @@ def fill_select_options(tools: list[dict[str, Any]], site_map: dict[str, Any]) -
         steps_index.add_step(st)
     page_routes = {p["id"]: p["route_template"] for p in site_map["pages"]}
     exact = {_norm_route(r) for p in site_map["pages"] for r in (p["route_template"], path_template(p["url"]))}  # as the validator
+    groups = checkbox_groups(site_map)
     notes: list[str] = []
     for tool in tools:
         action = tool.get("action") or {}
@@ -207,6 +259,8 @@ def fill_select_options(tools: list[dict[str, Any]], site_map: dict[str, Any]) -
         for prop, schema in props.items():
             if not isinstance(schema, dict):
                 continue
+            if action["type"] == "dom_simulation":
+                _box_as_list(tool, prop, schema, groups)
             if action["type"] == "dom_simulation" and "enum" not in schema and (
                     texts := _choice_options(tool, prop, steps_index, page_routes, exact)):
                 _fix_input(tool["name"], prop, schema, texts, None, add=True)
@@ -217,6 +271,7 @@ def fill_select_options(tools: list[dict[str, Any]], site_map: dict[str, Any]) -
                 fields = _form_fields(tool, prop, site_map)
             found = _fixed_options(fields or [])
             if found is None:
+                _drop_empty_choice(tool, prop, schema, site_map["forms"])
                 continue
             note = _fix_input(tool["name"], prop, schema, *found, add=action["type"] == "dom_simulation")
             if note is not None:

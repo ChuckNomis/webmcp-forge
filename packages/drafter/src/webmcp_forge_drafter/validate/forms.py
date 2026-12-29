@@ -3,7 +3,7 @@ from __future__ import annotations
 
 import json
 import re
-from collections.abc import Sequence
+from collections.abc import Callable, Iterable, Sequence
 from typing import Any
 from urllib.parse import urlsplit
 
@@ -12,9 +12,9 @@ from jsonschema import Draft202012Validator
 from webmcp_forge_schema.patterns import risky_patterns
 
 from ..limits import MessageLimit, RetryRule
-from ..site_index import checkbox_groups
+from ..site_index import checkbox_groups, says_optional
 
-from .common import _READ_OPS, _routes_overlap, _same_element
+from .common import _READ_OPS, _names, _routes_overlap, _same_element
 
 
 _NAME_SELECTOR = re.compile(r'^form:has\(\[name="([^"]+)"\]\)$')
@@ -376,12 +376,42 @@ def _field_selectors(form: dict[str, Any]) -> set[str | None]:
     return {f.get("css_selector") for f in form["fields"]}
 
 
-def _unmapped_required_fields(form: dict[str, Any], mapped: set[str]) -> list[dict[str, Any]]:
+# One star at the start or the end of a label ("*Full name", "Email *"); two stars are a footnote
+_STAR = re.compile(r"^\s*\*(?!\*)|(?<!\*)\*\s*$")
+
+
+ASKED_HINT = ("the page's own code asks for it: give it an input; only when it has no star and the form is sent without it, "
+              "add a review note naming the tool and the field")
+
+
+def _asked_by_page(name: str, fld: dict[str, Any], copies: Iterable[dict[str, Any]], review_notes: Iterable[str]) -> bool:
+    """The page's own code asks for a field whose HTML has no `required`: a star on its label, placeholder or a list's
+    first option; the same field is required in a copy of the form on another page (`copies`); or a list that has no
+    choice yet, so the page fills it after another choice; or a list of a form that sends something, whose first
+    choice is empty ("Choose a showroom"). Only a field a tool can fill (it has a css_selector). Only
+    the star is a proof, the others are signs: a review note naming the tool and the field frees the tool."""
+    if not fld.get("css_selector") or fld.get("type") == "password" or fld.get("sensitive") or says_optional(fld):
+        return False
+    options = fld.get("options") or []
+    first = (fld.get("option_labels") or options)[:1] if fld.get("type") == "select" else []
+    if any(_STAR.search(text or "") for text in (fld.get("label"), fld.get("placeholder"), *first)):
+        return True
+    if any(_names(name, note) and _names(fld["name"], note) for note in review_notes):
+        return False
+    return ((fld.get("type") == "select" and bool(options) and not options[0]
+             and (not any(options) or any(form.get("risk") == "mutating" for form in copies)))
+            or any(f.get("required") and (f["name"], f.get("css_selector")) == (fld["name"], fld["css_selector"])
+                   for form in copies for f in form["fields"]))
+
+
+def _unmapped_required_fields(form: dict[str, Any], mapped: set[str],
+                              asked: Callable[[dict[str, Any]], bool] = lambda fld: False) -> list[dict[str, Any]]:
     """B9: required fields a declarative_form leaves empty, so the browser blocks the submit. A hidden
     field is the page's own; the browser does not check a disabled one, and no tool can set it; a required
-    file field gets its own message (_file_form_errors)."""
+    file field gets its own message (_file_form_errors). `asked` adds the fields only the page's own code asks for
+    (_asked_by_page)."""
     return [fld for fld in form["fields"]
-            if fld.get("required") and fld.get("type") not in ("hidden", "file") and not fld.get("hidden") and not fld.get("disabled")
+            if (fld.get("required") or asked(fld)) and fld.get("type") not in ("hidden", "file") and not fld.get("hidden") and not fld.get("disabled")
             and fld.get("css_selector") not in mapped]
 
 

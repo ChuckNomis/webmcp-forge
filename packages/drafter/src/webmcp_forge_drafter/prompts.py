@@ -123,6 +123,12 @@ to miss. Go through these and decide each one: a tool, or an entry in `skipped` 
 - `{{name}}` placeholders in actions must each be a property of input_schema. The loader fills only
   {{name}}, never a single-brace {id}: a request path, query value, navigate_to or navigate url
   with {id} or {slug} from a route template is sent as that literal text.
+- Name a path input for what it identifies (`show_id`), never with a code of the site (`kx_id` of /shows/KX/{id}): you
+  may rename a path input. Do the same for every other input: `phone`, not `lcbnPhone`; `category`, not `cat`;
+  `marketing_consent`, not `spam`. Change only the input's name: the key that the site gets stays
+  ({"cat": "{{category}}"}). A page number and a page size are optional whole numbers (type integer, not in `required`).
+- Leave out a tool that only says if the site is up (GET /api/status/check): put it in `skipped`. Its answer can be
+  wrong, and the visitor is on the site already.
 - input_schema is a JSON Schema with type object; every name in `required` is one of its
   properties, and every {{placeholder}} in a request path or navigate_to must be required.
 - annotations: only readOnlyHint, destructiveHint, idempotentHint, openWorldHint and
@@ -172,6 +178,8 @@ API_RULES = """
   tool takes, and every status or count field (sold, stock, capacity), and use the new names in the
   description. Leave out image files, internal codes and layout text. When the answer is one list with page
   numbers ({"items": [...], "page": 1, "total": 90}), from is the list, not a field that holds the whole list.
+  When the answer has two lists that belong together ({"items": [name, price], "rows": [each specification]}), pick both
+  from their parent, or the agent loses one of them.
   The tool returns plain text, so a new name never says html. A write tool has no output.
 - One request, one tool: two api_call tools with the same method and path and the same fixed query
   and body values are refused, also when their inputs differ. Paths that differ only in a part a page
@@ -323,7 +331,9 @@ FORM_RULES = """
     Tel Aviv"); keep an `enum` of the values only if the set is fixed (see Dynamic data).
   * A form that books, orders or sends something needs the contact fields a person must give
     (name, email, phone). Mark them required in input_schema when the page text or labels say they
-    are needed, even if the HTML has no `required` on them.
+    are needed, even if the HTML has no `required` on them. A star on a label or on a list's first
+    option ("*Choose a branch") says so. A list with no choice yet is filled by the page after another
+    choice: give it an input too (no enum; say in the description which values it takes). The validator checks both.
   * A text box for a review, comment or message has a minimum length on many servers. If the
     evidence shows one (the form field's `constraints.minlength` or `maxlength` from get_form, a
     rejected request, a hint in the page text), set `minLength` / `maxLength` on the matching input

@@ -242,7 +242,8 @@ Playwright syntax uses only the `css_*` fields.
 
 **Scoped field selector (#608).** A form field with no unique plain-CSS selector of its own (ticketshop's
 ticket-quantity `<select>`, no id or name) gets the same prefix: `form:has(#wait-radio-new) select`, with the
-same checks (exactly one element, that field, never positional). A radio group keeps the selector of its
+same checks (exactly one element, that field, never positional). When the form has two lists, the field's name is
+added: `[name="contact"] select[name="branch"]`. A radio group keeps the selector of its
 first radio. Without a unique one, `css_selector` stays `null`. The fill loop's reading of a form
 (`live_fields`) makes it again, from the page as it is then (`_scope_field_css`).
 

@@ -28,7 +28,7 @@ The code lives in `packages/`, a `uv` workspace (Python 3.14):
 - `packages/run/` (`webmcp-forge-run`) — one folder and one page for a whole run, and a local web page (`ui`) that starts one.
 - `packages/loader-tests/` — Playwright tests for the runtime `loader/webmcp-forge-loader.js` on a tiny local site with a stub `document.modelContext`.
 - `packages/repo-tests/` — the guard of the public repo (no private path, no `.il` host outside a short list, no dead README link, the license).
-- `loader/` — the runtime. Change its source in `loader/src/` (18 parts, one scope), then run `uv run webmcp-forge-publish build-loader`; commit both.
+- `loader/` — the runtime. Change its source in `loader/src/` (19 parts, one scope), then run `uv run webmcp-forge-publish build-loader`; commit both.
 - `webmcp-forge.ps1`, `webmcp-forge.cmd`, `webmcp-forge` (and the short names `wmf*`) — the wrapper that runs every tool from `packages/`; its guide is `WEBMCP_FORGE.md`, its tests `packages/wrapper-tests/`.
 
 How they relate: `scanner` (or `explorer`) -> `site-map.json` -> `webmcp-forge-draft` -> `scan-result.json` (draft) -> human review -> `webmcp-forge-publish export` -> the export folder -> the owner's own site.

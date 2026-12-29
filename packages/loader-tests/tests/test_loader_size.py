@@ -23,7 +23,9 @@ TERRAFORM = Path(__file__).resolve().parents[3] / "infrastructure" / "terraform"
 # only a browser with WebMCP downloads the full loader; every other visitor gets the small first file below.
 # 2026-12-01 (#719): lowered from 72,000 to 43,000. The file measured here is now built from loader/src/ with no
 # comment-only lines (`webmcp-forge-publish build-loader`): 39,088 bytes gzipped (it was 67,789). About 10% of room, as before.
-GZIP_BUDGET = 43_000
+# 2026-12-27 (#3): raised from 43,000 to 47,000. What a tool changed on the page (11a-page-changes.js) needs about 2,400
+# bytes: 44,200 with it, 41,762 before it.
+GZIP_BUDGET = 47_000
 # #570: the small first file, which every visitor downloads (the full loader only a browser with WebMCP).
 # 2026-11-29: 1,711 bytes gzipped as it goes up (3,920 raw, with the full loader's name and hash written in). Its whole
 # point is to stay small.

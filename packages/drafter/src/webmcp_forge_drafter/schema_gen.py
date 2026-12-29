@@ -20,6 +20,22 @@ _PLACEHOLDER = re.compile(r"^\{id\d*\}$")
 _ID_ENDING = re.compile(r"^(\{id\d*\})(" + FILE_ENDING + ")$")  # path_template's {id}.js
 
 
+# #3: the query keys of a page number and a page size, in lower case with no "_" or "-"
+_PAGING_KEYS = {"page", "pageno", "pagenumber", "perpage", "pagesize", "limit", "offset"}
+
+
+def is_page_number(key: str, values: list[Any]) -> bool:
+    """A query key that names a page number or a page size, with only digits in each recorded value."""
+    return re.sub(r"[-_]", "", key.lower()) in _PAGING_KEYS and bool(values) and all(
+        isinstance(v, str) and re.fullmatch(r"[0-9]{1,9}", v) for v in values)
+
+
+def _singular(word: str) -> str:
+    if word.endswith("ies") and len(word) > 4:
+        return word[:-3] + "y"
+    return word[:-1] if word.endswith("s") and not word.endswith(("ss", "us", "is")) and len(word) > 3 else word
+
+
 def _snake(text: str) -> str:
     text = re.sub(r"[^A-Za-z0-9]+", "_", text).strip("_").lower()
     return text or "value"
@@ -165,7 +181,7 @@ def _path_params(request: dict[str, Any]) -> tuple[list[tuple[str, str]], str]:
         if composite:  # one string input holding the whole recorded segment
             name = f"{_snake(prev)}_slug" if prev else "slug"
         else:
-            name = _snake(prev) + "id" if prev else "id"
+            name = _singular(_snake(prev)) + "_id" if prev else "id"
         base, n = name, 2
         while name in used:
             name, n = f"{base}{n}", n + 1
@@ -247,7 +263,8 @@ def base_tool(request: dict[str, Any]) -> tuple[dict[str, Any], dict[str, Any]]:
             base, n = name, 2
             while name in props:
                 name, n = f"{base}_{n}", n + 1
-            props[name] = {"type": "string"}
+            values = query[key] if isinstance(query[key], list) else [query[key]]
+            props[name] = {"type": "integer" if is_page_number(key, values) else "string"}
             template["query"][key] = "{{" + name + "}}"
 
     body_schema = request_body_schema(request)

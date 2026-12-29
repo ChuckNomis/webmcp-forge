@@ -706,3 +706,9 @@ def test_an_answer_without_a_picked_field_failed():
     """#4: the loader names the picked fields that the answer does not have."""
     answer = {"ok": True, "status": 200, "missing_fields": ["date", "name"], "data": []}
     assert short_answer(answer) == (False, "error: the answer has no field date, name (HTTP 200)")
+
+
+def test_a_page_error_is_shown_first():
+    """#3: the steps ran, so the tool is ok, but the person must see what the page said."""
+    out = {"ok": True, "steps": 2, "data": {"page_changes": ["Total: 290"], "page_errors": ["The phone number is not valid"]}}
+    assert short_answer(out) == (True, "ok, but the page shows an error: The phone number is not valid")

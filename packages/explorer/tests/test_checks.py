@@ -150,3 +150,21 @@ def test_a_before_send_design_must_be_consequential():
     assert BEFORE_SEND not in ok
     # Any other outcome: no such rule (a flow with no write may be a read-only tool).
     assert BEFORE_SEND not in check_tool_design(design, _rec(writes=0), [])
+
+
+def test_a_search_that_reads_no_results_is_refused():
+    """A chain-store site: the read of a filtered list was refused, the search tool was accepted without it, and the
+    drafter then had no result list and left the tool out."""
+    steps = [_step("s1", "fill", "input#q"), _step("s2", "select", "select#grade")]
+    design = _design(name="search_models", type="dom_simulation", consequential=False,
+                     inputs={"q": "s1", "grade": "s2"}, fixed=[])
+    msgs = check_tool_design(design, FlowRecording(name="search", steps=steps, requests=[]), [])
+    assert len(msgs) == 1 and "read the results with read_text" in msgs[0]
+    for kind in ("extract", "click"):  # it reads the list, or a click opens the result page
+        rec = FlowRecording(name="search", steps=[*steps, _step("s3", kind, "li.model")], requests=[])
+        assert check_tool_design({**design, "fixed": ["s3"]}, rec, []) == []
+    opened = [steps[0], steps[1] | {"navigated_to": "/results"}]  # Codex review: the list itself opens the result page
+    assert check_tool_design(design, FlowRecording(name="search", steps=opened, requests=[]), []) == []
+    early = FlowRecording(name="search", steps=[_step("s3", "extract", "li.model"), *steps], requests=[])
+    assert len(check_tool_design({**design, "fixed": ["s3"]}, early, [])) == 1
+    assert check_tool_design({**design, "name": "set_grade"}, FlowRecording(name="x", steps=steps, requests=[]), []) == []

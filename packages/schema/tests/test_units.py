@@ -1,8 +1,10 @@
 import copy
 import json
 
+import pytest
+
 from webmcp_forge_schema import EXAMPLES_DIR
-from webmcp_forge_schema.units import action_key, bundle_route_matches, build_units, form_key
+from webmcp_forge_schema.units import action_key, bundle_route_matches, build_units, form_key, is_recorded_submit
 
 
 def _site_map():
@@ -654,3 +656,27 @@ def test_graphql_operations_on_one_path_are_units_of_their_own():
         ("POST /graphql (query Search)", ["r1", "r3"]),
         ("POST /graphql (mutation cartLinesAdd)", ["r2"]),
         ("POST /graphql (? ?)", ["r4"])]
+
+
+def test_a_request_that_fills_a_list_is_not_the_send_of_its_form():
+    """A contact page asks for the branches when a person picks a subject: `val=27`, no name and no phone."""
+    sm = _site_map()
+    form = _form("f1", "p1", ("name", "phone")) | {"method": None, "action": None}
+    form["fields"].append({"name": "subject", "type": "select", "options": ["", "27", "48"]})
+    sm["forms"] = [form]
+    sent = _request("r1", "POST", "/branches.php", "form:f1") | {
+        "content_type": "application/x-www-form-urlencoded; charset=UTF-8", "request_body_sample": "val=27"}
+    sm["requests"] = [sent]
+    assert [(u.kind, u.form_ids) for u in build_units(sm)] == [("request", []), ("form", ["f1"])]
+    sent["request_body_sample"] = "name=Dana&phone=050&subject=27"  # the Send itself
+    assert [(u.kind, u.form_ids) for u in build_units(sm)] == [("request", ["f1"])]
+
+
+@pytest.mark.parametrize("action, own_send", [("/save", True), (None, False), ("https://example.com/contact", False)])
+def test_a_choice_sent_to_the_forms_own_action_is_its_send(action, own_send):
+    """POST /save with only `choice=27`: the form's own action says it is the Send (its text box may be empty)."""
+    form = _form("f1", "p1", ("note",)) | {"method": "post", "action": action}
+    form["fields"].append({"name": "choice", "type": "select", "options": ["", "27"]})
+    sent = _request("r1", "POST", "/save", "form:f1") | {
+        "content_type": "application/x-www-form-urlencoded", "request_body_sample": "choice=27"}
+    assert is_recorded_submit(form, sent, "https://example.com/contact") is own_send

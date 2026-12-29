@@ -45,7 +45,7 @@ def test_unknown_id(site_map):
 
 def test_get_request_includes_base_schema(site_map):
     out = json.loads(tools_by_name(site_map)["get_request"].invoke({"id": "r3"}))
-    assert out["request_template"]["path"] == "/api/room/{{roomid}}"
+    assert out["request_template"]["path"] == "/api/room/{{room_id}}"
     assert "base_input_schema" in out
 
 

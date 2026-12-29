@@ -632,6 +632,12 @@ clicks or changes anything. Tests: `tests/test_read_text_script.py` on `tests/pa
 price rows of a chain-store site: `test_every_reads_all_the_alike_blocks`,
 `test_every_finds_the_rows_of_a_price_list`).
 
+**A list split into sections.** Example: a page shows its models by category, each category a box of cards. No one
+parent holds all the cards, so the reader refused the list and a license filter got no tool. When no single list
+fits, `alikeSelector` now tries again: the cards may be in several boxes, when every box shares a class with the
+box of the marked card. The answer then reads the cards of all sections (test:
+`test_a_list_split_into_sections_is_read_whole`).
+
 ## Recorder
 
 Example: the agent (through DevTools MCP) picks "2" tickets and clicks Send. The recorder writes:
@@ -1457,6 +1463,9 @@ state); the tools change its `tasks`, `flows` and `notes` in place and the explo
   `differs_because`; the duplicate check is skipped (the other checks still run) and the reason is stored
   on the tool as `differs_because`. Only on acceptance is `flow["tool"]` set, with `available_on` = the
   route template of the flow's start page. Proposing again on the same flow replaces its tool.
+  A `dom_simulation` whose name starts with search, find, filter or look_up is refused when its flow reads and clicks
+  nothing after the last typed or chosen step, and that step opened no page: the tool would give the agent no results. The answer says to do the
+  steps again in a new flow and to read the list with `read_text`.
 - `same_as(name)`: adds this flow's start page template to that tool's `available_on` and sets `flow["same_as"]`. Refused if the flow has its own tool, or no tool has that name, or the flow stopped before Send and that tool is not consequential, or the flow only reads and that tool does more than read (its own flow fills, clicks or sends, or it is an `api_call` or consequential), or that tool's own flow fills in fields (`fill`, `select`, `check`; read from its footprint, so only a flow that sent no write) and this flow fills in nothing (#361), or the flow read other blocks than that tool's flow (then the flow is marked `refused_same_as: name`).
   **One flow for a retried same_as (#245).** Example: on demostore (2026-11-04) the second product's
   reads were refused five times (`div.item-prices` instead of `div.item-card`, ...) before a try
@@ -2071,6 +2080,10 @@ opens). The `site-map.json` next to the draft, if there is one, gives real pages
 `{placeholders}`. For each `dom_simulation` tool it adds a preflight line (see below) and, for a safe tool, ONE replay line to `review_notes` and writes the
 draft back. **A tool is never removed and its evidence stays**; the person decides. The lines are
 listed after the next paragraph.
+
+**No wait for page changes (#3).** The runtime waits up to 10 seconds after a last click, to tell the agent what changed
+on the page. The replay does not read that, and has its own quiet wait after each call, so it sets the page option
+`changeWaitMs` to 0.
 
 **The settle wait (`--settle-ms`, #529).** Example: the Lakeside Angular app draws its text slowly. The
 replay called each DOM read as soon as the loader had registered it, the loader's 5 s wait for text ran

@@ -172,6 +172,8 @@ def short_answer(result: Any, read: bool = False) -> tuple[bool, str]:
         data = result.get("data")
         if data is None:
             return True, f"ok{status}"
+        if isinstance(data, dict) and result.get("steps") and data.get("page_errors"):   # #3: a DOM tool whose steps ran
+            return True, f"ok, but the page shows an error: {'; '.join(data['page_errors'])}"[:300]
         text = data if isinstance(data, str) else json.dumps(data, ensure_ascii=False, separators=(",", ":"))
         return True, f"ok{status}: {text[:160]}{'...' if len(text) > 160 else ''}"
     text = json.dumps(result, ensure_ascii=False, separators=(",", ":"))

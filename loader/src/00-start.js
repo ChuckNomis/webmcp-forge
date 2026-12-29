@@ -8,7 +8,7 @@
   const LOG = "[webmcp-forge]";
   // The version of this file (#40). `webmcp-forge-publish export` names the runtime webmcp-forge-loader.v<version>.js, so raise
   // it for every change a site gets: a browser cache then never mixes two versions under one name.
-  const LOADER_VERSION = "1.2.0";
+  const LOADER_VERSION = "1.3.0";
 
   // #128: our own copies of what the person's yes and the requests depend on, taken before anything else, so a script
   // that runs after us (window.confirm = () => true, a wrapped fetch or JSON.stringify) does not reach our tools.
@@ -70,6 +70,9 @@
   // How long an extract after a click or a choice waits for its text to change (a list the site loads after a filter)
   const SETTLE_MS =
     Number.isFinite(options.settleMs) && options.settleMs >= 0 ? options.settleMs : 1500;
+  // How long a DOM tool that reads nothing waits after its last click for the page to show something new (#3)
+  const CHANGE_WAIT_MS =
+    Number.isFinite(options.changeWaitMs) && options.changeWaitMs >= 0 ? options.changeWaitMs : 10000;
   // How long after the page's load event the loader still looks for a WebMCP that arrives late (an
   // extension, or the site's own polyfill, installing itself a moment after load)
   const MODEL_CONTEXT_WAIT_MS =

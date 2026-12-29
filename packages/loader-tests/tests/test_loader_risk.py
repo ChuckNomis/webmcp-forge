@@ -369,7 +369,7 @@ def test_time_spent_on_a_question_in_the_middle_of_a_run_is_not_counted(loader_p
       return JSON.parse(answer.content[0].text);
     }""")
 
-    assert out == {"ok": True, "steps": 2}
+    assert out["ok"] is True and out["steps"] == 2
     assert clicks(page) == ["late"]
 
 

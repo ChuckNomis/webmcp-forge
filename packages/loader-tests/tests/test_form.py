@@ -71,7 +71,7 @@ def form_tool(name: str = "send_message", selector: str = "#contact", fields: di
 SEND = form_tool()
 
 # A field that is "not there yet" is waited for; in the tests a field that never comes is given up on fast
-FAST = {"fieldWaitMs": 300}
+FAST = {"fieldWaitMs": 300, "changeWaitMs": 700}
 
 
 def open_form(loader_page, m, **kwargs):
@@ -757,7 +757,7 @@ def test_fields_named_like_form_methods_cannot_stop_the_submit(loader_page):
 
 
 def test_a_form_removed_before_the_delayed_submit_does_not_crash_the_page(loader_page):
-    page = open_form(loader_page, manifest(SEND), body=HANDLED)
+    page = open_form(loader_page, manifest(SEND), body=NATIVE)
 
     out = page.evaluate("""async () => {
       const answer = await window.__tools.send_message.execute({ name: "Ann" }, {});
@@ -767,7 +767,7 @@ def test_a_form_removed_before_the_delayed_submit_does_not_crash_the_page(loader
     page.wait_for_timeout(700)
 
     assert out["submitted"] is True
-    assert page.evaluate("window.__submits.length") == 0       # a removed form is not submitted
+    assert page.site.posts == []                               # a removed form is not sent
 
 
 # ---- fields the page adds after another choice ----

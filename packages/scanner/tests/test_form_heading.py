@@ -93,3 +93,27 @@ def test_only_a_no_account_option_makes_a_password_form_not_a_login(page, html, 
     page.set_content(html)
     form, = extract_page(page, IdAllocator()).forms
     assert form["kind_hint"] == kind
+
+
+@pytest.mark.browser
+def test_the_second_list_of_a_form_gets_a_selector_by_its_name(page):
+    """The contact form of a chain-store site: the branch list is the form's second list, and a popup on the page has one
+    of the same name. With no selector no tool could fill it, so the send always failed."""
+    page.set_content('<form name="contact"><input name="email" type="email"><select name="subject"><option>Sales</option></select>'
+                     '<input type="hidden" name="branch"><select name="branch"><option value="">Choose</option></select><button>Send</button></form>'
+                     '<form name="popup"><input name="tel" type="tel"><select name="branch"><option>1</option></select><button>Send</button></form>')
+    form = extract_page(page, IdAllocator()).forms[0]
+    branch = next(f for f in form["fields"] if f["name"] == "branch" and f["type"] == "select")
+    assert branch["css_selector"] == '[name="contact"] select[name="branch"]'
+    assert page.locator(branch["css_selector"]).count() == 1
+
+
+@pytest.mark.browser
+def test_a_name_that_looks_like_a_secret_never_becomes_a_selector(page):
+    from webmcp_forge_scanner.payloads import looks_secret
+    token = "sk_live_AbCdEf1234567890abcd"
+    assert looks_secret(token)
+    page.set_content('<form name="contact"><input name="email" type="email"><select name="subject"><option>Sales</option></select>'
+                     f'<select name="{token}"><option>1</option></select><button>Send</button></form>')
+    form = extract_page(page, IdAllocator()).forms[0]
+    assert not any(token in (f["css_selector"] or "") for f in form["fields"])

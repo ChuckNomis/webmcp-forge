@@ -120,6 +120,7 @@ rules are the loader's own: `try_routes.py` is a copy of `route_matches` and `br
     data, after a redirect to /… (HTTP 200): Log in to your account` (#688, `reads_only` in `try_run.py`). A write keeps
     its `ok`: a form POST that ends on a thank-you page did work. An answer that does not have a field that the tool's
     `output` picks (#4) is an error too: `error: the answer has no field date (HTTP 200)`;
+    a DOM tool whose steps ran while the page shows an error (`page_errors`, #3) is `ok, but the page shows an error: ...`;
   - the **requests in three lists**: *sent by the tool* (the loader's own request for this call; a form's submit; a plan
     `request`), *the site's reaction* (same-site requests that followed the tool's click or fill), and *background* (other hosts:
     pixels, trackers, chat; collapsed, shown as a count). A POST the site record lists in `read_posts` gets `"read_post": true`

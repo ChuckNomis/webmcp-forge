@@ -384,12 +384,11 @@
 
   // A tool that can hand the agent text the site (or a visitor of the site) wrote: any api_call (an
   // answer to a POST holds the site's words too), any bridge_call, and a DOM tool with an `extract`
-  // step. A form or a DOM tool that only clicks answers with the loader's own words.
+  // step, and a DOM or form tool that tells what changed on the page (#3).
   function returnsSiteText(tool) {
     const action = tool.action ?? {};
     if (action.type === "api_call" || action.type === "bridge_call") return true;
-    if (action.type === "dom_simulation") return Array.isArray(action.steps) && action.steps.some((s) => isObject(s) && s.op === "extract");
-    return false;
+    return reportsChanges(tool) || (action.type === "dom_simulation" && Array.isArray(action.steps) && action.steps.some((s) => isObject(s) && s.op === "extract"));
   }
 
   function toolAnnotations(tool) {

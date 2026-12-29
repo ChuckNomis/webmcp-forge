@@ -31,6 +31,9 @@ A consequential tool that only selects in such choices, waits (wait_for) and ext
 because the scanner calls the loose choice form "mutating", so the loader asked "Allow?") becomes a read
 (readOnlyHint true, not consequential, no approval) by code, kept only when the validator then finds no error:
 its choice rule asks that each value the select can choose was clicked and only read.
+
+A consequential read whose only clicks are jump links (`<a href="#sales">`, _without_jumps) loses those clicks and
+becomes a read: a link to "models in 60 payments" only scrolls, but its words made the loader ask "Allow?".
 """
 
 from __future__ import annotations
@@ -46,7 +49,7 @@ from .family_routes import _one_tool_draft
 from .site_index import SiteIndex
 from .validate import CODE_NOTE, validate_scan_result
 from .validate.approval import _proven_choice_forms
-from .validate.common import CODE_RULE_SKIP, _routes_overlap
+from .validate.common import CODE_RULE_SKIP, _routes_overlap, _same_element
 
 Answer = TypeVar("Answer", bound=BaseModel)
 
@@ -114,6 +117,25 @@ def _field_routes(tool: dict[str, Any], field: dict[str, Any], site_map: dict[st
     return list(dict.fromkeys(r if "{" not in r else o for r in found if r for o in own if _routes_overlap(r, o)))
 
 
+def _same_fields(tool: dict[str, Any], field: dict[str, Any], site_map: dict[str, Any]) -> list[tuple[dict[str, Any], dict[str, Any]]]:
+    """(form, field) of the same loose radio field (css selector) on each page of the tool."""
+    routes = {p["id"]: p.get("route_template") or "" for p in site_map.get("pages") or []}
+    own = tool.get("available_on") or []
+    return [(form, f) for form in site_map["forms"] if not form["native"] and not form.get("submit_selector")
+            and (not own or any(_routes_overlap(routes.get(form["page_id"], ""), r) for r in own))
+            for f in form["fields"] if f["type"] == "radio" and f.get("css_selector") == field["css_selector"]]
+
+
+def _only_read(tool: dict[str, Any], field: dict[str, Any], value: str, site_map: dict[str, Any]) -> bool:
+    """Each recorded click on this choice only read, on the tool's pages where the explorer clicked it."""
+    pages = {p["id"]: p.get("route_template") or "" for p in site_map["pages"]}
+    routes = [pages[f["page_id"]] for f, fld in _same_fields(tool, field, site_map)
+              if value in _clicked_options(tool, f, fld, site_map)]
+    one = {"input_schema": {}, "available_on": routes, "action": {"type": "dom_simulation", "steps": [
+        {"op": "select", "selector": field["css_selector"], "value": value}, {"op": "extract", "selector": "body"}]}}
+    return bool(routes and _proven_choice_forms(one, {}, site_map, {r["id"]: r for r in site_map.get("requests") or []}))
+
+
 def _clicked_options(tool: dict[str, Any], form: dict[str, Any], field: dict[str, Any],
                      site_map: dict[str, Any]) -> list[str]:
     """Every option of the field the explorer clicked on the field's page (the tool clicked Center, South and
@@ -159,6 +181,50 @@ def _keep_proven_values(tool: dict[str, Any], ev: dict[str, Any], site_map: dict
     return [str(v) for v in enum if v not in keep]
 
 
+_JUMP = re.compile(r"""a\[href=(["'])#[^"']+\1\]""")
+
+
+def _without_jumps(tool: dict[str, Any], site_map: dict[str, Any]) -> dict[str, Any] | None:
+    """The tool as a read without its clicks on jump links, or None when it does anything else than click them, wait and
+    extract. A jump link: a control the scanner rates safe on each of the tool's pages, its address is a place on the same
+    page, and no recorded click on it sent a request or left the page. A click can also open a hidden part, so the words
+    of each extract, as the explorer read them after the click, must be on the page when it loads (its text or controls)."""
+    steps = tool["action"].get("steps") or []
+    clicks = {st.get("selector") or "" for st in steps if st.get("op") == "click"}
+    if (not clicks or tool.get("consequential") is not True or not any(st.get("op") == "extract" for st in steps)
+            or any(st.get("op") not in ("click", "wait_for", "extract") for st in steps)):
+        return None
+    routes = {p["id"]: p.get("route_template") or "" for p in site_map.get("pages") or []}
+    own = tool.get("available_on") or []
+
+    def found(items: str, sel: str) -> list[dict[str, Any]]:
+        return [x for x in site_map.get(items) or [] if x.get("css_selector") and _same_element(sel, x["css_selector"])
+                and any(_routes_overlap(routes.get(x["page_id"], ""), r) for r in own)]
+    for sel in clicks:
+        links = found("actions", sel)
+        effects = [a.get("result") or {} for a in links] + found("steps", sel)
+        if (not links or any(e.get("request_ids") or e.get("navigated_to") for e in effects)
+                or not all(a.get("role") == "link" and a["risk"] == "safe" and any(
+                    _JUMP.fullmatch(s) for s in (a["css_selector"], *(a.get("fallback_css_selectors") or ()))) for a in links)):
+            return None
+    def at_load(page_id: str) -> str:
+        page = next(p for p in site_map["pages"] if p["id"] == page_id)
+        return " ".join(" ".join([page.get("text_excerpt") or "", *(
+            a.get("text") or "" for a in site_map["actions"] if a["page_id"] == page_id)]).split())
+    for st in steps:
+        if st["op"] == "extract":
+            reads = [r for r in found("steps", st.get("selector") or "") if r["kind"] == "extract"]
+            if not reads or not all(r.get("value", "").strip() and " ".join(r["value"].split(" | ")[0].split()) in at_load(r["page_id"])
+                                    for r in reads):
+                return None
+    new = copy.deepcopy(tool)
+    new["action"]["steps"] = [st for st in new["action"]["steps"] if st["op"] != "click"]
+    new.update(consequential=False, requires_end_user_approval=False)
+    new.pop("approval", None)
+    new["annotations"] = {**(new.get("annotations") or {}), "readOnlyHint": True}
+    return new
+
+
 def fix_choice_reads(doc: dict[str, Any], site_map: dict[str, Any]) -> list[str]:
     """Edit the tools of a draft (`manifest.tools`) or a unit's answer (`tools`) in place; return the notes."""
     manifest = doc.get("manifest") or {}
@@ -168,6 +234,15 @@ def fix_choice_reads(doc: dict[str, Any], site_map: dict[str, Any]) -> list[str]
     for i, tool in enumerate(tools):
         action = tool.get("action") or {}
         props = (tool.get("input_schema") or {}).get("properties")
+        if action.get("type") == "dom_simulation" and not props and (new := _without_jumps(tool, site_map)):
+            origin = origin or SiteIndex(site_map).origin
+            one = _one_tool_draft(new, doc.get("evidence") or {}, doc.get("review_notes") or [], site_map, origin,
+                                  manifest.get("auth"))
+            if not (validate_doc("scan-result", one) or validate_scan_result(one, site_map, whole_draft=False)):
+                tools[i] = new
+                notes.append(f"{CODE_NOTE}{tool['name']}: its clicks only jump to a place on the same page, so they were "
+                             "left out and it is a read (no approval asked)")
+                continue
         if action.get("type") == "dom_simulation" and tool.get("consequential") is True and _choice_only(tool, site_map):
             new = copy.deepcopy(tool)
             new["consequential"] = False
@@ -207,7 +282,16 @@ def fix_choice_reads(doc: dict[str, Any], site_map: dict[str, Any]) -> list[str]
         origin = origin or SiteIndex(site_map).origin
         # every option the explorer clicked there first (the model may leave one out), then only the tool's clicks
         tries = [seen] if seen and seen != own_values else []
-        for values in tries + [own_values]:
+        # last, for a read: without a choice nobody clicked on one of the tool's pages ("all", clicked on one page only,
+        # took the regions of both pages with it); a choice that was clicked and wrote stays in, so the proof fails
+        everywhere = [v for v in own_values if all(v in _clicked_options(tool, f, fld, site_map)
+                                                   for f, fld in _same_fields(tool, field, site_map))]
+        left_out = [v for v in own_values if v not in everywhere]
+        fewer = [everywhere] if not write and len(everywhere) > 1 and left_out and all(
+            _only_read(tool, field, v, site_map) for v in left_out) else []
+        for values in tries + [own_values] + fewer:
+            if values is everywhere:
+                dropped = left_out
             said = [v if labels[options.index(v)] == v else f"{v} ({labels[options.index(v)]})" for v in values]
             new = copy.deepcopy(tool)
             new["input_schema"] = {"type": "object", "required": [name], "additionalProperties": False,
