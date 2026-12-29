@@ -2716,12 +2716,15 @@ each job, which tool does it or why none does:
   `prepare_waitlist_details` came back. The job kept the old name, so `publish` refused the draft. Now:
   - Code moves the job when it knows the new tool: a drop with a `kept` tool, a rename, a tool that a longer tool covers
     (`_move_jobs`), a repaired tool with a new name and the same action, or the one copy that comes back (`_follow_jobs`).
+    A drop that code refused is no proof that two tools do the same, so it moves no job.
   - A drop that the same merge answer speaks against is not applied (`_denied_drops`): it names no tool that stays, and a
     main job or another drop's `kept` names the tool. A real answer dropped `list_events` with the reason "It is not to
     be dropped". The error goes back once, and after that it is a review note.
-  - When a job still names no tool of the draft, the merge step's model gets one question with the final list of tools. It
-    names a tool or a skip with a reason. Only the jobs with an error are taken from that answer (`_take_jobs`), and a
-    name that is not in the draft is not taken. Code never guesses a tool. The question counts in `repairs`. There is
+    A drop that only makes a name free for a rename is applied.
+  - When a job still has an error (its tool is gone, no entry, or two entries), the merge step's model gets one question with
+    the final list of tools, also the ones that code made (`go_to_login`). It
+    names a tool or a skip with a reason. Only the jobs with an error are taken from that answer (`_take_jobs`). A
+    name that is not in the draft, or two entries for one job, is not taken. Code never guesses a tool. The question counts in `repairs`. There is
     none with `max_repairs` 0 or when the merge step failed.
   - What is still wrong stays in `validation_errors` (exit 3) for the reviewer. Tests: `tests/test_job_names.py`.
 - Code saves the jobs in the draft (`scan.main_jobs`, from `_with_scan`), so the review page and
