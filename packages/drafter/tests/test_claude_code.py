@@ -1,6 +1,10 @@
 """`--provider claude-code` (#2): one `claude -p` call per model step. No test starts the real program."""
+import asyncio
 import json
+import os
 import subprocess
+import sys
+import time
 from pathlib import Path
 
 import pytest
@@ -9,7 +13,7 @@ from langchain_core.exceptions import ModelError
 from langchain_core.messages import AIMessage, HumanMessage, SystemMessage, ToolMessage
 from langchain_core.tools import tool
 
-from webmcp_forge_drafter import claude_code
+from webmcp_forge_drafter import claude_code, cli, unit_flow
 from webmcp_forge_drafter.claude_code import ClaudeCodeChat, ClaudeCodeStop
 from webmcp_forge_drafter.cli import make_llm
 
@@ -30,15 +34,15 @@ def fake(monkeypatch):
     """The answers of the fake program, and what each call got."""
     answers, seen = [], []
 
-    def run(args, *, input, cwd, env, **kw):
-        seen.append({"args": args, "chat": json.loads(input), "env": env, "files": [p.name for p in Path(cwd).iterdir()],
+    def run(self, args, chat, folder, env):
+        seen.append({"args": args, "chat": json.loads(chat), "env": env, "files": [p.name for p in Path(folder).iterdir()],
                      "system": Path(args[args.index("--system-prompt-file") + 1]).read_text("utf-8")})
         out = answers.pop(0)
         if isinstance(out, BaseException):
             raise out
         return subprocess.CompletedProcess(args, 0, out if isinstance(out, bytes) else json.dumps(out).encode(), b"some stderr")
 
-    monkeypatch.setattr(claude_code.subprocess, "run", run)
+    monkeypatch.setattr(ClaudeCodeChat, "_run", run)
     return answers, seen
 
 
@@ -116,3 +120,107 @@ def test_make_llm_needs_the_program_and_no_temperature(monkeypatch):
     monkeypatch.setattr(claude_code.shutil, "which", lambda name: "C:/x/claude.exe")
     llm = make_llm("sonnet", None, max_tokens=10, temperature=None, provider="claude-code")
     assert (llm.model, llm.max_tokens, llm.program) == ("sonnet", 10, "C:/x/claude.exe")
+
+
+def test_an_error_text_hides_private_data_and_keeps_the_reason(fake):
+    home = str(Path.home())
+    fake[0].append({"is_error": True, "api_error_status": 429, "result":
+                    f"You've hit your limit (dana.levi+x@example.com, org 0f1e2d3c-1234-4abc-8def-001122334455)\n"
+                    f"key sk-ant-api03-Ab1 Bearer abc.d3f see HTTPS://u:pw@example.com/a?token=t1#x in {home}{os.sep}x.json "
+                    "model claude-sonnet-4-5-20250929"})
+    with pytest.raises(ClaudeCodeStop) as info:
+        LLM.invoke("hi")
+    assert str(info.value) == (
+        "claude-code stopped: You've hit your limit (<email>, org <hidden>) key <hidden> <hidden> "
+        f"see HTTPS://example.com/a in ~{os.sep}x.json model claude-sonnet-4-5-20250929")
+
+
+def test_a_private_value_at_the_cut_is_hidden_before_the_cut():
+    assert "dana" not in claude_code._error_text("x" * 7 + " " + "y " * 143 + "dana@example.com")
+
+
+@pytest.mark.parametrize("text, shown", [
+    ("id 12345678901234567890123456789012", "id <hidden>"),
+    ("token abcdefghijklmnopqrstuvwxyzabcdef", "token <hidden>"),
+    ("Bearer authentication is required", "Bearer authentication is required"),
+])
+def test_opaque_values_are_hidden_and_plain_words_stay(text, shown):
+    assert claude_code._error_text(text) == shown
+
+
+@pytest.fixture
+def hangs(monkeypatch):
+    """A real process that hangs, with a child that holds its pipes (as claude.cmd does): a new model and its started processes."""
+    if os.name == "nt":
+        code = "import subprocess, sys; subprocess.run([sys.executable, '-c', 'import time; time.sleep(60)'])"
+    else:
+        code = "import time; time.sleep(60)"
+    started, popen = [], subprocess.Popen
+
+    def start(args, **kw):
+        if args[0] != "claude":
+            return popen(args, **kw)   # taskkill
+        started.append(popen([sys.executable, "-c", code], **kw))
+        return started[-1]
+
+    monkeypatch.setattr(claude_code.subprocess, "Popen", start)
+    yield ClaudeCodeChat(model="sonnet", max_tokens=500, program="claude"), started
+    assert started and all(p.poll() is not None for p in started)
+
+
+def wait_for(started, seconds=20):
+    end = time.monotonic() + seconds
+    while not started and time.monotonic() < end:
+        time.sleep(0.05)
+    time.sleep(0.5)   # its child starts
+
+
+def test_a_cancelled_async_call_ends_the_program(hangs):
+    llm, started = hangs
+
+    async def go():
+        call = asyncio.create_task(llm.ainvoke("hi"))
+        await asyncio.to_thread(wait_for, started)
+        call.cancel()
+        with pytest.raises(asyncio.CancelledError):
+            await call
+
+    begin = time.monotonic()
+    asyncio.run(go())   # its end waits for the thread of the call
+    assert time.monotonic() - begin < 30
+    with pytest.raises(ModelError, match="was stopped"):
+        llm.invoke("again")
+    assert len(started) == 1
+
+
+def test_the_time_limit_ends_the_program_and_its_child(hangs, monkeypatch):
+    monkeypatch.setattr(claude_code, "TIMEOUT_S", 1)
+    begin = time.monotonic()
+    with pytest.raises(ModelError, match="no answer in 1 s"):
+        hangs[0].invoke("hi")
+    assert time.monotonic() - begin < 30
+
+
+def test_ctrl_c_in_the_unit_flow_ends_the_running_unit_and_starts_no_other(hangs, monkeypatch, tmp_path, capsys):
+    llm, started = hangs
+    real, asked = unit_flow.run_to_answer, []
+
+    def run_to_answer(agent, messages, limit, *, answer_tool, **kw):
+        if answer_tool == "SiteSummary":
+            return {"structured_response": unit_flow.SiteSummary.model_construct(summary="A site.", site_kinds=[])}, []
+        asked.append(answer_tool)
+        return real(agent, messages, limit, answer_tool=answer_tool, **kw)
+
+    def ctrl_c(*args, **kw):
+        wait_for(started)
+        raise KeyboardInterrupt
+
+    monkeypatch.setattr(unit_flow, "run_to_answer", run_to_answer)
+    monkeypatch.setattr(unit_flow, "wait", ctrl_c)
+    site_map = Path(__file__).parents[2] / "schema" / "examples" / "site-map.restful-booker.json"
+    begin = time.monotonic()
+    assert cli.main([str(site_map), "--provider", "claude-code", "--model", "sonnet", "--parallel", "1", "--out", str(tmp_path)],
+                    llm_factory=lambda *a, **k: llm) == 1
+    assert time.monotonic() - begin < 30 and len(asked) == len(started) == 1
+    assert "stopped by Ctrl+C" in capsys.readouterr().err
+    assert not list(tmp_path.rglob("*.json"))
