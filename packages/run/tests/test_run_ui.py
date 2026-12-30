@@ -563,7 +563,7 @@ def test_ui_is_a_subcommand(capsys):
     assert exit_.value.code == 0 and "--port" in capsys.readouterr().out
 
 
-@pytest.mark.parametrize("provider", ["anthropic", "openai-compatible"])
+@pytest.mark.parametrize("provider", ["anthropic", "openai-compatible", "claude-code"])
 def test_every_provider_of_the_drafter_can_be_picked(provider):
     """The page offers each provider the commands take, and the settings accept it."""
     from webmcp_forge_drafter.cli import PROVIDERS as TOOL_PROVIDERS

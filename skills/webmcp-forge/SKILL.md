@@ -41,17 +41,19 @@ libraries of the browser, and it asks for the `sudo` password.
    - **Who writes the draft?**
      - **You** (agent mode, the default): no API key and no other model. Do steps 2 to 4.
      - **A model with their key**: ask for the provider (`anthropic`, `openai`, `openai-compatible` with its
-       `--base-url`, or `bedrock`) and the exact model id. Do step 2K in place of steps 2 to 4.
+       `--base-url`, `bedrock`, or `claude-code`, which needs no key) and the exact model id. Do step 2K in place of steps 2 to 4.
    - **Run the explorer?** (default: no). It uses the site in a Chrome of its own, so it finds flows that the scan
-     cannot find (for example a booking in more than one step). It always needs a model (a key, or a local
-     `openai-compatible` server): ask for the provider and the model id (they can be the same as the draft's).
+     cannot find (for example a booking in more than one step). It always needs a model: a key, a local
+     `openai-compatible` server, or `--provider claude-code` (no key: it uses the person's Claude Code sign-in and
+     their plan's limit). Ask for the provider and the model id (they can be the same as the draft's).
      Tell the person that it can send up to 30 forms on the site (`--max-writes`; `--max-writes 0` sends none). It
      refuses a write to a checkout path or a payment host, but it cannot know every order step: name such a path
      with `--never-send PATH`. Ask for a token budget (`--max-tokens`, default 8000000).
 
    A model with a key needs it in the environment (`ANTHROPIC_API_KEY`, `OPENAI_API_KEY`, or `WEBMCP_FORGE_API_KEY`;
    `bedrock` uses AWS credentials) or in `packages/.env`. With `packages/.env`, put `--env-file .env` after `uv run`,
-   as in the examples. Without it, leave `--env-file .env` out.
+   as in the examples. Without it, leave `--env-file .env` out. `claude-code` needs no key and no `.env`; its model
+   ids are those of Claude Code (`sonnet`, `opus`, `haiku`).
 
 1. Scan the site. This uses no AI.
 
@@ -70,7 +72,8 @@ libraries of the browser, and it asks for the `sudo` password.
    It writes `out/explore/my-site/site-map.json`: the scan's map with the explorer's steps and flows added. In all
    the next steps, use the folder `out/explore/my-site/` in place of `out/my-site/` (site map, answer, draft), and
    add `--out out/explore` to the draft command of step 2K and to `finish`. The replay, the review and the export
-   read the `site-map.json` that is next to the draft. It needs Node.js (`npx`). If it exits
+   read the `site-map.json` that is next to the draft. It needs Node.js (`npx`). If it says that `claude-code`
+   stopped (the plan's limit, or not signed in), run the same command again later with `--resume`. If it exits
    with a code other than 0, show the person its last lines and use the scan's map. For a site other than
    localhost, add `--permission FILE`.
 
