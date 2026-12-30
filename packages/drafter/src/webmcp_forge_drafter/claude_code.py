@@ -6,11 +6,14 @@ so a page text that tries to give orders has nothing to use: the answer is text 
 
 from __future__ import annotations
 
+import asyncio
 import json
 import os
+import re
 import shutil
 import subprocess
 import tempfile
+import threading
 from collections.abc import Sequence
 from pathlib import Path
 from typing import Any
@@ -21,6 +24,7 @@ from langchain_core.language_models.chat_models import BaseChatModel
 from langchain_core.messages import AIMessage, BaseMessage, SystemMessage, ToolMessage
 from langchain_core.outputs import ChatGeneration, ChatResult
 from langchain_core.utils.function_calling import convert_to_openai_tool
+from pydantic import PrivateAttr
 
 TIMEOUT_S = 900
 # With one of these set, Claude Code bills that key instead of the person's plan. `--provider anthropic` is for keys.
@@ -36,6 +40,34 @@ empty) and `tool_calls`. The program runs the calls and sends their results in t
 
 class ClaudeCodeStop(ModelError):
     """No later call can work now: not signed in, no such model, or the plan's limit is reached."""
+
+
+_URL_USER = re.compile(r"(https?://)[^\s/@]+@", re.I)
+_URL_REST = re.compile(r"(https?://[^\s?#\"']+)[?#][^\s\"']*", re.I)
+_EMAIL = re.compile(r"[\w.+-]+@[\w-]+(?:\.[\w-]+)+")
+_KEY = re.compile(r"\bsk-[\w-]+|\bBearer\s+(?=\S*\d)\S+", re.I)
+_LONG = re.compile(r"[A-Za-z0-9_-]{20,}")
+
+
+def _hide_long(m: re.Match[str]) -> str:
+    """A token or an id has a part of 20+ characters, or of 8+ with letters and digits; "claude-sonnet-4-5-20250929" has none."""
+    opaque = any(len(p) >= 20 or (len(p) >= 8 and re.search(r"\d", p) and re.search(r"[A-Za-z]", p))
+                 for p in re.split(r"[-_]", m.group()))
+    return "<hidden>" if opaque else m.group()
+
+
+def _error_text(text: str) -> str:
+    """One line of the program's own error text, without the private data it can hold (it goes to the terminal and to logs)."""
+    home = r"[\\/]+".join(re.escape(p) for p in re.split(r"[\\/]+", str(Path.home())))
+    text = re.sub(home + r"(?![\w.-])", "~", " ".join(text.split()), flags=re.I)
+    text = _URL_REST.sub(r"\1", _URL_USER.sub(r"\1", text))
+    return _LONG.sub(_hide_long, _KEY.sub("<hidden>", _EMAIL.sub("<email>", text)))[:300]
+
+
+def _kill(proc: subprocess.Popen[bytes]) -> None:
+    if os.name == "nt" and proc.poll() is None:   # an npm install is a claude.cmd: the real program is its child
+        subprocess.run(["taskkill", "/T", "/F", "/PID", str(proc.pid)], capture_output=True, check=False)
+    proc.kill()
 
 
 def _message(m: BaseMessage) -> dict[str, Any]:
@@ -62,6 +94,9 @@ class ClaudeCodeChat(BaseChatModel):
     model: str
     max_tokens: int
     program: str
+    _lock: Any = PrivateAttr(default_factory=threading.Lock)
+    _running: set[Any] = PrivateAttr(default_factory=set)
+    _stopped: bool = PrivateAttr(default=False)
 
     @property
     def _llm_type(self) -> str:
@@ -69,6 +104,39 @@ class ClaudeCodeChat(BaseChatModel):
 
     def bind_tools(self, tools: Sequence[Any], *, tool_choice: Any = None, **kwargs: Any) -> Any:
         return self.bind(tools=[convert_to_openai_tool(t)["function"] for t in tools], must_call=tool_choice in ("any", "required", True))
+
+    def stop_calls(self) -> None:
+        """End every call that runs now and refuse later ones. A thread that waits for `claude` never sees a Ctrl+C."""
+        with self._lock:
+            self._stopped = True
+            running = list(self._running)
+        for proc in running:
+            _kill(proc)
+
+    def _run(self, args: list[str], chat: bytes, folder: str, env: dict[str, str]) -> subprocess.CompletedProcess[bytes]:
+        with self._lock:
+            if self._stopped:
+                raise ModelError("claude-code was stopped")
+            proc = subprocess.Popen(args, stdin=subprocess.PIPE, stdout=subprocess.PIPE, stderr=subprocess.PIPE, cwd=folder, env=env)
+            self._running.add(proc)
+        with proc:
+            try:
+                out, err = proc.communicate(chat, timeout=TIMEOUT_S)
+            except BaseException:   # the time limit, or a Ctrl+C in the main thread
+                _kill(proc)
+                raise
+            finally:
+                with self._lock:
+                    self._running.discard(proc)
+        return subprocess.CompletedProcess(args, proc.returncode, out, err)
+
+    async def _agenerate(self, messages: list[BaseMessage], stop: list[str] | None = None, run_manager: Any = None,
+                         **kwargs: Any) -> ChatResult:
+        try:
+            return await super()._agenerate(messages, stop, run_manager, **kwargs)
+        except asyncio.CancelledError:   # Ctrl+C in the explorer: asyncio waits for the thread of the call
+            self.stop_calls()
+            raise
 
     def _generate(self, messages: list[BaseMessage], stop: list[str] | None = None, run_manager: Any = None, *,
                   tools: Sequence[dict[str, Any]] = (), must_call: bool = False, **kwargs: Any) -> ChatResult:
@@ -85,8 +153,7 @@ class ClaudeCodeChat(BaseChatModel):
             prompt = Path(folder) / "system.txt"
             prompt.write_text(system, "utf-8", errors="replace")
             try:
-                done = subprocess.run([*args, "--system-prompt-file", str(prompt)], input=chat.encode("utf-8", "replace"),
-                                      capture_output=True, cwd=folder, env=env, timeout=TIMEOUT_S)
+                done = self._run([*args, "--system-prompt-file", str(prompt)], chat.encode("utf-8", "replace"), folder, env)
             except subprocess.TimeoutExpired:
                 raise ModelError(f"claude-code gave no answer in {TIMEOUT_S} s") from None
             except OSError as exc:
@@ -114,11 +181,11 @@ class ClaudeCodeChat(BaseChatModel):
         except ValueError:
             answer = None
         if not isinstance(answer, dict):
-            why = " ".join(done.stderr.decode("utf-8", "replace").split())[:300]
+            why = _error_text(done.stderr.decode("utf-8", "replace"))
             raise ModelError(f"claude-code gave no JSON answer (exit {done.returncode}): {why}")
         if not answer.get("is_error"):
             return answer
-        why, status = " ".join(str(answer.get("result") or answer.get("subtype")).split())[:300], answer.get("api_error_status")
+        why, status = _error_text(str(answer.get("result") or answer.get("subtype"))), answer.get("api_error_status")
         if answer.get("api_error") == "max_output_tokens":
             raise ModelError(f"claude-code: the answer was longer than {self.max_tokens} tokens (webmcp-forge-draft: raise --max-tokens)")
         if answer.get("api_error") == "no_credential" or status == 401:

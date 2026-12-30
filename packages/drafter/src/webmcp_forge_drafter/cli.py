@@ -281,6 +281,9 @@ def main(argv: list[str] | None = None, *, llm_factory: Callable[..., BaseChatMo
         print(f"agent failed: {exc}", file=sys.stderr)
         print(f"conversation saved to {transcript_path}", file=sys.stderr)
         return 1
+    except KeyboardInterrupt:
+        print("stopped by Ctrl+C; no draft written", file=sys.stderr)
+        return 1
 
     out_path = save_draft(run.result.to_json(), site_map, site_map_hash, site_dir)
     # The unit flow has one conversation per step: {"understand": [...], "u1": [...], "merge": [...]}.

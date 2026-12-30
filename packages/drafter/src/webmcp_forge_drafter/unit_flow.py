@@ -18,7 +18,8 @@ import json
 import re
 import threading
 from collections import Counter
-from concurrent.futures import ThreadPoolExecutor, as_completed
+from collections.abc import Iterable, Iterator
+from concurrent.futures import FIRST_COMPLETED, Future, ThreadPoolExecutor, wait
 from dataclasses import dataclass, field
 from typing import Any, Literal
 from urllib.parse import urlsplit
@@ -35,6 +36,7 @@ from webmcp_forge_schema.units import Unit, build_units
 
 from .agent import AgentError, AgentRun, ValidateDraft, _token_usage, _with_scan, run_to_answer
 from .auth_skips import auth_link_skips
+from .claude_code import ClaudeCodeChat
 from .login_pages import fix_answer_go_to_login
 from .page_furniture import furniture_skips, furniture_units
 from .scope_skips import scope_task_skips
@@ -82,6 +84,14 @@ class _Joined:
     tool_unit: dict[str, str] = field(default_factory=dict)  # tool name -> unit id
     job_coverage: list[dict[str, Any]] | None = None  # from the merge step, when the record has main_jobs
     rescan_requests: list[dict[str, Any]] = field(default_factory=list)  # #56: every unit's, in unit order
+
+
+def _as_they_end(futures: Iterable[Future[Any]]) -> Iterator[Future[Any]]:
+    """`as_completed` with a short wait each time: on Windows a wait with no time limit does not see a Ctrl+C."""
+    left = set(futures)
+    while left:
+        ended, left = wait(left, timeout=0.5, return_when=FIRST_COMPLETED)
+        yield from ended
 
 
 def _is_provider_error(exc: AgentError) -> bool:
@@ -714,23 +724,30 @@ def run_units_agent(
     # A provider error is seen as soon as it happens (not in unit order), and the units still
     # waiting are cancelled, so no more paid calls start.
     with ThreadPoolExecutor(max_workers=max(parallel, 1)) as pool:
-        futures = {pool.submit(run_unit, u): u for u in units}
         done: dict[str, _UnitRun] = {}
-        for future in as_completed(futures):
-            try:
-                run = future.result()
-            except AgentError as exc:
-                pool.shutdown(wait=True, cancel_futures=True)
-                for other in futures:
-                    if not other.done() or other.cancelled():
-                        continue
-                    failure = other.exception()
-                    messages = (failure.messages if isinstance(failure, AgentError)
-                                else other.result().messages if failure is None else [])
-                    if messages:  # also a second unit that failed at the same time
-                        sections[futures[other].id] = messages
-                raise fatal(exc, futures[future].id) from exc
-            done[run.unit.id] = run
+        try:
+            futures = {pool.submit(run_unit, u): u for u in units}
+            for future in _as_they_end(futures):
+                try:
+                    run = future.result()
+                except AgentError as exc:
+                    pool.shutdown(wait=True, cancel_futures=True)
+                    for other in futures:
+                        if not other.done() or other.cancelled():
+                            continue
+                        failure = other.exception()
+                        messages = (failure.messages if isinstance(failure, AgentError)
+                                    else other.result().messages if failure is None else [])
+                        if messages:  # also a second unit that failed at the same time
+                            sections[futures[other].id] = messages
+                    raise fatal(exc, futures[future].id) from exc
+                done[run.unit.id] = run
+        except KeyboardInterrupt:   # no new unit starts, and a `claude` that still runs is ended
+            stop.set()
+            pool.shutdown(wait=False, cancel_futures=True)
+            if isinstance(llm, ClaudeCodeChat):
+                llm.stop_calls()
+            raise
     runs = [done[u.id] for u in units]
     for run in runs:
         sections[run.unit.id] = run.messages

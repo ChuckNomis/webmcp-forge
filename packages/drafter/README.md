@@ -1152,7 +1152,10 @@ work the same as with every other provider.
   calls.
 - **Errors.** `claude` not on PATH: exit 1 (`webmcp-forge-replay --repair`: exit 2). Not signed in, a wrong model, or your
   plan's limit: exit 1 with one line. The explorer first writes the site map of what it found, and continues later with
-  `--resume`; the drafter starts again.
+  `--resume`; the drafter starts again. The text that `claude` gives with an error is printed on one line, without email
+  addresses, keys, long ids, the query of a URL and your home folder. A name in plain words can stay.
+- **Ctrl+C** ends each `claude` that runs, and no new step starts. Without this, a `claude` that hangs would hold the
+  command for up to 15 minutes. The drafter then prints one line, writes no draft, and exits 1.
 - Good: no key, and the same checks. Bad: each step starts a program, and the whole conversation is sent again each
   time (only the instructions are cached), so a long run uses much of your plan's limit.
 
@@ -1185,7 +1188,7 @@ uv run webmcp-forge-draft out/<site_id>/site-map.json \
 | Exit code | Meaning |
 |---|---|
 | 0 | Draft written and it passed validation |
-| 1 | No draft. The message says why: `agent failed: ...` (no `DraftResult` even after a reminder, the step limit, `model output was cut at max_tokens; raise --max-tokens`, or `bedrock error: ...` / `openai error: ...` such as throttling, no access, a bad key or no network), or `bedrock error: cannot create the Bedrock client` (for example an unknown `--profile`), or `openai error: cannot create the OpenAI client` (no `OPENAI_API_KEY`). `scan-result.json` is not written; `agent-transcript.json` is, unless the client could not be created |
+| 1 | No draft. The message says why: `stopped by Ctrl+C`, `agent failed: ...` (no `DraftResult` even after a reminder, the step limit, `model output was cut at max_tokens; raise --max-tokens`, or `bedrock error: ...` / `openai error: ...` such as throttling, no access, a bad key or no network), or `bedrock error: cannot create the Bedrock client` (for example an unknown `--profile`), or `openai error: cannot create the OpenAI client` (no `OPENAI_API_KEY`). `scan-result.json` is not written; `agent-transcript.json` is, unless the client could not be created or you pressed Ctrl+C |
 | 2 | Bad input: no model id, a bad `--permission` file, an unknown `WEBMCP_FORGE_PROVIDER`, unreadable or invalid site-map, unsafe `site_id`, a bad `--max-tokens` or `--temperature` |
 | 3 | Draft written, but validation errors remain. They are printed and saved in the draft's `validation_errors` field |
 
