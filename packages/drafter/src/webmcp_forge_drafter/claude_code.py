@@ -1,7 +1,7 @@
 """`--provider claude-code`: each model step is one `claude -p` call, on the person's own Claude Code sign-in (#2).
 
-Claude Code is only the model here. Its tools, MCP servers, hooks, skills and CLAUDE.md files are off, so a page text
-that tries to give orders has nothing to use: the answer is text and tool calls, and our own code runs those.
+Claude Code is only the model here. Its tools, MCP servers, skills, CLAUDE.md files and the person's own hooks are off,
+so a page text that tries to give orders has nothing to use: the answer is text and tool calls, and our own code runs those.
 """
 
 from __future__ import annotations
@@ -68,7 +68,7 @@ class ClaudeCodeChat(BaseChatModel):
         return "claude-code"
 
     def bind_tools(self, tools: Sequence[Any], *, tool_choice: Any = None, **kwargs: Any) -> Any:
-        return self.bind(tools=[convert_to_openai_tool(t)["function"] for t in tools], must_call=bool(tool_choice))
+        return self.bind(tools=[convert_to_openai_tool(t)["function"] for t in tools], must_call=tool_choice in ("any", "required", True))
 
     def _generate(self, messages: list[BaseMessage], stop: list[str] | None = None, run_manager: Any = None, *,
                   tools: Sequence[dict[str, Any]] = (), must_call: bool = False, **kwargs: Any) -> ChatResult:
@@ -89,6 +89,8 @@ class ClaudeCodeChat(BaseChatModel):
                                       capture_output=True, cwd=folder, env=env, timeout=TIMEOUT_S)
             except subprocess.TimeoutExpired:
                 raise ModelError(f"claude-code gave no answer in {TIMEOUT_S} s") from None
+            except OSError as exc:
+                raise ModelError(f"claude-code could not start: {exc.strerror}") from None
         answer = self._read(done)
         structured = answer.get("structured_output")
         if tools and not isinstance(structured, dict):

@@ -356,6 +356,9 @@ async def plan(state: ExplorerState, deps: Deps) -> dict:
 
 # -- pick --------------------------------------------------------------------------------------
 
+MODEL_STOP = "model stopped: "   # no later model call can work (Claude Code: the plan's limit, not signed in)
+
+
 def _card_stop(recorder) -> str | None:
     """A card field ends the whole run (a payment stop ends only its flow)."""
     reason = recorder.stop_reason()
@@ -368,7 +371,7 @@ def _card_stop(recorder) -> str | None:
 
 def pick(state: ExplorerState, deps: Deps) -> dict:
     saved = state.get("stop_reason")
-    if isinstance(saved, str) and saved.startswith("card field"):
+    if isinstance(saved, str) and saved.startswith(("card field", MODEL_STOP)):   # a resume clears only the second
         return {"current": None, "stop_reason": saved}   # a safety stop survives a resume
     budget = dict(state.get("budget") or {})
     if budget.get("started_at") is None:   # a resumed run starts its clock again
@@ -508,7 +511,7 @@ async def explore(state: ExplorerState, deps: Deps) -> dict:
                          middleware=[OldSnapshotsMiddleware()])
     max_steps = int(deps.limits.get("max_steps_per_task") or DEFAULT_MAX_STEPS)
     messages: list[BaseMessage] = [HumanMessage(briefing)]
-    error = None
+    error = model_stop = None
     # Budgets are checked after every step of the agent (a model answer, or the tool calls of
     # one answer), not only between tasks: the run overshoots --max-tokens by at most one model
     # call. Nothing is cancelled mid-call (a cut-off flow tool would leave the state half
@@ -552,8 +555,8 @@ async def explore(state: ExplorerState, deps: Deps) -> dict:
             error = None
     except GraphRecursionError:
         error = f"step limit reached ({max_steps} steps)"
-    except ClaudeCodeStop:   # every next task would fail too: stop here, --resume opens this task again
-        raise
+    except ClaudeCodeStop as exc:   # every next task would fail too: check saves this one, pick ends the run
+        error = model_stop = f"{MODEL_STOP}{exc}"
     except Exception as exc:   # the agent or a tool broke: this task fails, the run goes on
         error = f"agent error: {type(exc).__name__}: {exc}"
 
@@ -567,7 +570,7 @@ async def explore(state: ExplorerState, deps: Deps) -> dict:
     identity = work.get("identity") or {}
     typed = typed_values(messages, identity)
     if task.get("outcome") != "gave_up":
-        task["outcome"] = "failed" if error else "done"
+        task["outcome"] = "open" if model_stop else "failed" if error else "done"   # open: a resume does it again
         if error:   # an error text can repeat what was typed, a URL or a card number
             task["result"] = redact_text(error, typed)[:MAX_RESULT_CHARS]
     _redact_model_text(work, task, typed, n_flows=n_flows, n_notes=n_notes, n_tasks=n_tasks)
@@ -582,6 +585,7 @@ async def explore(state: ExplorerState, deps: Deps) -> dict:
                         "messages": redact_messages(messages, work.get("identity") or {})})
     return {"tasks": work["tasks"], "flows": work["flows"], "notes": work["notes"],
             "budget": budget, "transcripts": transcripts,
+            **({"stop_reason": redact_text(model_stop, typed)} if model_stop else {}),
             # a flow left open is saved and later named after this: redacted like other names
             "open_flow": _redact_name(ctx.open_name, typed) if ctx.open_name else None}
 

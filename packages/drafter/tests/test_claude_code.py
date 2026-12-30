@@ -73,7 +73,7 @@ def test_claude_code_gets_no_tools_no_settings_no_project_files_and_no_key(fake,
     assert seen[0]["env"]["CLAUDE_CODE_MAX_OUTPUT_TOKENS"] == "500"
 
 
-@pytest.mark.parametrize("choice, least", [(None, 0), ("any", 1)])
+@pytest.mark.parametrize("choice, least", [(None, 0), ("auto", 0), ("any", 1)])
 def test_a_needed_tool_call_is_in_the_answer_schema(fake, choice, least):
     answers, seen = fake
     answers.append(ok("x"))
@@ -98,6 +98,7 @@ def test_without_tools_the_answer_is_plain_text(fake):
     ({"is_error": False, "result": "no object", "usage": {}}, ModelError, "no structured answer"),
     (b"not json", ModelError, "some stderr"),
     (subprocess.TimeoutExpired("claude", 1), ModelError, "no answer in"),
+    (FileNotFoundError(2, "No such file"), ModelError, "could not start"),
 ])
 def test_each_failure_is_one_clear_error(fake, answer, kind, text):
     fake[0].append(answer)

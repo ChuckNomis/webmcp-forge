@@ -46,7 +46,7 @@ from .irreversible import irreversible_forms
 from .paths import norm_path
 from .identity import make_identity
 from .mcp import load_devtools_tools
-from .nodes import DEFAULT_MAX_STEPS, Deps
+from .nodes import DEFAULT_MAX_STEPS, MODEL_STOP, Deps
 
 RESCAN_MAX_STEPS = 15   # --rescan: one small experiment per task (#375)
 from webmcp_forge_schema.permission import LOCAL_HOSTS, PermissionDenied, load_permission
@@ -565,6 +565,9 @@ def main(argv: list[str] | None = None, *, llm_factory=make_llm,
     reason = final.get("stop_reason") or "all tasks done"
     used = int((final.get("budget") or {}).get("tokens") or 0)
     tail = f"stopped: {reason}; tokens used: {used}; site map written to {site_dir / 'site-map.json'}"
+    if reason.startswith(MODEL_STOP):
+        _err(f"{tail}; continue later with --resume")
+        return 1
     tasks = final.get("tasks") or []
     failed = [t for t in tasks if t.get("status") == "failed"]
     if failed and not any(t.get("status") == "done" for t in tasks):

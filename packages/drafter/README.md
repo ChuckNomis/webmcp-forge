@@ -1134,12 +1134,15 @@ with text and tool calls. Our own code runs those calls, so the guard, the write
 work the same as with every other provider.
 
 - **`--model`** is a Claude Code name (`sonnet`, `opus`, `haiku`) or a full model id.
-- **Claude Code can do nothing by itself here.** Its own tools, MCP servers, hooks, skills and `CLAUDE.md` files are off,
-  and it runs in an empty folder. No session is saved.
+- **Claude Code can do nothing by itself here.** Its own tools, MCP servers, skills, `CLAUDE.md` files and your hooks are
+  off, and it runs in an empty folder. No session is saved. Hooks that your company's administrator manages still run.
 - **It never uses an API key.** `ANTHROPIC_API_KEY` and `ANTHROPIC_AUTH_TOKEN` are removed for the program, because Claude
-  Code would bill that key and not your plan. To use a key, use `--provider anthropic`.
+  Code would bill that key and not your plan. To use a key, use `--provider anthropic`. Your other Claude Code settings in
+  the environment still count: with `CLAUDE_CODE_USE_BEDROCK` or `ANTHROPIC_BASE_URL`, that account or server gets the
+  calls.
 - **Errors.** `claude` not on PATH: exit 1 (`webmcp-forge-replay --repair`: exit 2). Not signed in, a wrong model, or your
-  plan's limit: exit 1 with one line. The explorer then continues later with `--resume`; the drafter starts again.
+  plan's limit: exit 1 with one line. The explorer first writes the site map of what it found, and continues later with
+  `--resume`; the drafter starts again.
 - Good: no key, and the same checks. Bad: each step starts a program, and the whole conversation is sent again each
   time (only the instructions are cached), so a long run uses much of your plan's limit.
 
