@@ -37,7 +37,7 @@ def main(argv: list[str] | None = None) -> int:
     p.add_argument("--repair", type=int, choices=(1, 2), default=0, metavar="N",
                    help="then let the agent repair the failed tools and replay again, N rounds (1 or 2; uses a model)")
     p.add_argument("--model", help="--repair: model id (default: env WEBMCP_FORGE_MODEL)")
-    p.add_argument("--provider", choices=("bedrock", "openai", "anthropic", "openai-compatible"),
+    p.add_argument("--provider", choices=("bedrock", "openai", "anthropic", "openai-compatible", "claude-code"),
                    help="--repair: where the model runs (default: env WEBMCP_FORGE_PROVIDER, else bedrock); "
                         "the keys as for webmcp-forge-draft")
     p.add_argument("--base-url", metavar="URL",

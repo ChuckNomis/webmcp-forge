@@ -30,7 +30,7 @@ the full runtime it loads), `tools.json`, `tools.md` (each tool and its pages) a
 and the steps for a developer, WordPress, Wix and Shopify). You host every file yourself; nothing is loaded from
 another server.
 
-**Model providers:** OpenAI, Anthropic, AWS Bedrock, or any OpenAI-compatible server (Ollama on your own
+**Model providers:** Claude Code (your own sign-in, no key), OpenAI, Anthropic, AWS Bedrock, or any OpenAI-compatible server (Ollama on your own
 computer, OpenRouter): `--provider` and a key in the environment ([drafter](packages/drafter/README.md), "Model
 providers").
 
@@ -38,6 +38,8 @@ providers").
 the skill [`skills/webmcp-forge/SKILL.md`](skills/webmcp-forge/SKILL.md) (copy the folder `skills/webmcp-forge/` into
 `~/.claude/skills/` for Claude Code, or into `~/.agents/skills/` for Codex) and ask it to make your site agent-ready. It scans, drafts, checks
 and replays, then stops for your approval before the export ([drafter](packages/drafter/README.md), "Agent mode").
+Or run each command yourself with `--provider claude-code --model sonnet`: the explorer, the drafter and the repair then
+use your Claude Code sign-in ([drafter](packages/drafter/README.md), "Claude Code as the model").
 
 **Planned:** Gemini.
 

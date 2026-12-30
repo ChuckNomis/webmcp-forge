@@ -452,6 +452,28 @@ def test_resume_continues_the_saved_run(tmp_path, fakes, capsys):
     assert model.cursor == len(model.responses)   # no new plan call: the saved tasks were used
 
 
+def test_a_claude_code_limit_stops_the_run_and_a_resume_does_the_task(tmp_path, fakes, capsys):
+    """#2: the plan's limit is not a failed task (every next one would fail too): exit 1, then --resume."""
+    from webmcp_forge_drafter.claude_code import ClaudeCodeStop
+
+    class Limited(ScriptedChatModel):
+        def _generate(self, *a, **kw):
+            if self.cursor == len(self.responses):
+                raise ClaudeCodeStop("claude-code stopped: You've hit your limit")
+            return super()._generate(*a, **kw)
+
+    plan = say(json.dumps({"tasks": [{"goal": "buy", "start_url": LOCAL}]}))
+    assert run_main(base_args(tmp_path), llm_factory=llm_returning(Limited(responses=[plan], calls=[])),
+                    browser_tools_factory=tools_factory(fakes)) == 1
+    err = capsys.readouterr().err
+    assert "hit your limit" in err and "--resume" in err
+    assert not (tmp_path / "out" / "shop" / "site-map.json").exists()
+    model = ScriptedChatModel(responses=[call("give_up", {"reason": "no"}), say("bye")], calls=[])
+    assert run_main(base_args(tmp_path, "--resume"), llm_factory=llm_returning(model),
+                    browser_tools_factory=tools_factory(fakes)) == 0
+    assert model.cursor == 2   # the same task ran again
+
+
 def test_openai_provider_goes_through_the_factory(tmp_path, fakes, monkeypatch):
     seen = []
     monkeypatch.setenv("WEBMCP_FORGE_MODEL", "gpt-x")

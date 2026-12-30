@@ -18,8 +18,8 @@ uv run webmcp-forge-draft out/<site_id>/site-map.json --provider openai --model 
 # -> out/<site_id>/scan-result.json: the draft, checked by the validator (exit 0 = no validation errors)
 ```
 
-- **It needs a model:** a key for OpenAI or Anthropic, any OpenAI-compatible server (Ollama, OpenRouter), or
-  AWS access to Bedrock in `eu-north-1` (the default). See "Model providers".
+- **It needs a model:** a key for OpenAI or Anthropic, any OpenAI-compatible server (Ollama, OpenRouter),
+  AWS access to Bedrock in `eu-north-1` (the default), or your Claude Code sign-in (`--provider claude-code`, no key). See "Model providers".
   Every real run so far used OpenAI; the first Bedrock run is #57. See [Setup](#setup).
 - **No key?** Your own coding agent (Claude Code, Codex) can do the model's work with the commands `prompt`, `site`
   and `finish`. See [Agent mode](#agent-mode-your-own-agent-is-the-model).
@@ -1003,7 +1003,7 @@ Example: you use Claude Code and have no API key. Give it the skill `skills/webm
 `~/.agents/skills/`) and ask: "make my site at
 http://localhost:3000 agent-ready". The skill first asks you two questions: who writes the draft (the agent itself,
 the default, or a model you name with your key, which runs `webmcp-forge-draft --provider P --model M`), and whether
-to run the explorer (`webmcp-forge-explore`, which always needs a model: a key, or a local `openai-compatible` server). In agent mode the agent runs
+to run the explorer (`webmcp-forge-explore`, which always needs a model: a key, a local `openai-compatible` server, or `--provider claude-code`). In agent mode the agent runs
 these commands; it is the model, so no key and no model call of this repo are needed:
 
 ```bash
@@ -1090,6 +1090,7 @@ uv run webmcp-forge-draft out/my-site/site-map.json --provider openai-compatible
 | `openai` | `OPENAI_API_KEY` | none (newer models reject one) |
 | `anthropic` | `ANTHROPIC_API_KEY` | 0 |
 | `openai-compatible` | `WEBMCP_FORGE_API_KEY` (optional: a local server needs none), and `--base-url` or `WEBMCP_FORGE_BASE_URL` | none |
+| `claude-code` | none: your sign-in of the `claude` program | none (it has no such option) |
 
 - `openai-compatible` never sends `OPENAI_API_KEY`: the server may belong to another company (OpenRouter), and an
   OpenAI key must not go there by mistake. It needs an `http` or `https` address; without one: exit 2.
@@ -1104,6 +1105,7 @@ uv run webmcp-forge-draft out/my-site/site-map.json --provider openai-compatible
   `--provider anthropic`, to another server with that provider's key. Set them only for a server you trust.
 - `--base-url` must be `http` or `https` with a valid port and no user name or password (put a key in
   `WEBMCP_FORGE_API_KEY`).
+- `claude-code`: see the next section.
 - **Gemini is not offered yet.** LangChain's Gemini client turns the free-form parts of the answer (a tool's
   `input_schema`, `annotations` and `action`, and the `evidence` map) into plain strings in what it tells the model,
   so a draft would not validate. It needs a conversion at the Gemini boundary and a test with a real key (planned).
@@ -1118,23 +1120,49 @@ Or keep the settings in a file: `cp .env.example .env`, edit it, and load it int
 (the commands are at the top of `packages/.env.example`). The code does not read `.env`
 itself, and `.env` is git-ignored.
 
+#### Claude Code as the model
+
+No API key? If you use Claude Code, each command can use your sign-in:
+
+```bash
+uv run webmcp-forge-explore http://localhost:3000 --site-id my-site --provider claude-code --model sonnet
+uv run webmcp-forge-draft out/my-site/site-map.json --provider claude-code --model sonnet
+```
+
+Each model step starts the program `claude -p` once. It gets the conversation and the list of our tools, and it answers
+with text and tool calls. Our own code runs those calls, so the guard, the write cap, `--never-send` and the redaction
+work the same as with every other provider.
+
+- **`--model`** is a Claude Code name (`sonnet`, `opus`, `haiku`) or a full model id.
+- **Claude Code can do nothing by itself here.** Its own tools, MCP servers, hooks, skills and `CLAUDE.md` files are off,
+  and it runs in an empty folder. No session is saved.
+- **It never uses an API key.** `ANTHROPIC_API_KEY` and `ANTHROPIC_AUTH_TOKEN` are removed for the program, because Claude
+  Code would bill that key and not your plan. To use a key, use `--provider anthropic`.
+- **Errors.** `claude` not on PATH: exit 1 (`webmcp-forge-replay --repair`: exit 2). Not signed in, a wrong model, or your
+  plan's limit: exit 1 with one line. The explorer then continues later with `--resume`; the drafter starts again.
+- Good: no key, and the same checks. Bad: each step starts a program, and the whole conversation is sent again each
+  time (only the instructions are cached), so a long run uses much of your plan's limit.
+
+It was built with Claude Code 2.1.358; an older version can refuse an option. Agent mode (above) is different: there your
+open Claude Code session writes the draft. Tests: `tests/test_claude_code.py` (a fake program, no real call).
+
 ## Usage
 
 ```bash
 uv run webmcp-forge-draft out/<site_id>/site-map.json \
-    [--provider bedrock|openai|anthropic|openai-compatible] [--base-url URL] [--model ID] [--profile NAME] [--out DIR] [--max-tokens N] [--temperature X|none] \
+    [--provider bedrock|openai|anthropic|openai-compatible|claude-code] [--base-url URL] [--model ID] [--profile NAME] [--out DIR] [--max-tokens N] [--temperature X|none] \
     [--no-prompt-caching] [--cache-ttl 5m|1h] [--flow single|units] [--parallel N] [--permission FILE]
 ```
 
 | Option | Meaning |
 |---|---|
-| `--provider` | `bedrock` (default), `openai`, `anthropic` or `openai-compatible`. Falls back to `WEBMCP_FORGE_PROVIDER`. Keys: see "Model providers" |
+| `--provider` | `bedrock` (default), `openai`, `anthropic`, `openai-compatible` or `claude-code`. Falls back to `WEBMCP_FORGE_PROVIDER`. Keys: see "Model providers" |
 | `--base-url` | `--provider openai-compatible` only: the server's address, for example `http://localhost:11434/v1`. Falls back to `WEBMCP_FORGE_BASE_URL` |
 | `--model` | Model id for the chosen provider. Falls back to `WEBMCP_FORGE_MODEL`. Neither: exit 2 with `model id required (--model or WEBMCP_FORGE_MODEL)`, plus a hint for each old name still set (`MANIFEST_CREATOR_MODEL`: rename it to `WEBMCP_FORGE_MODEL`, #594) |
 | `--profile` | AWS profile. Default: none, so the normal AWS credential chain is used (environment variables, `AWS_PROFILE`, SSO, an instance role). Region is `eu-north-1` |
 | `--out` | Output directory (default `out`). Files: `<out>/<site_id>/scan-result.json`, `scan-result.original.json` (an untouched copy, so `webmcp-forge-publish review` can show hand edits) and `agent-transcript.json` |
 | `--max-tokens` | Most tokens the model may write in one answer (default `16000`). The whole draft is one answer, so a big site needs room |
-| `--temperature` | Sampling temperature (default `0`; none on `openai` and `openai-compatible`). `none` sends no temperature, so the model's own default applies |
+| `--temperature` | Sampling temperature (default `0`; none on `openai` and `openai-compatible`; `claude-code` refuses one). `none` sends no temperature, so the model's own default applies |
 | `--no-prompt-caching` | Turn Bedrock prompt caching off |
 | `--cache-ttl` | How long Bedrock keeps the cache: `5m` (default) or `1h` |
 | `--flow` | `units` (default): one small call per unit, then a merge (see "The unit flow"). `single`: one conversation writes the whole draft (about 4 to 5 times fewer input tokens, but it forgets more) |
@@ -4459,6 +4487,7 @@ code: checklist (shop): no tool get_product (read one product's details); make i
 | File | Job |
 |---|---|
 | `cli.py` | The `webmcp-forge-draft` command, options, run settings (`make_llm`), exit codes, writes the draft and the transcript; `read_site_map` and `save_draft`, shared with agent mode; sends `prompt`, `site` and `finish` to `agent_mode.py` |
+| `claude_code.py` | `--provider claude-code`: a chat model whose every call is one `claude -p` (see "Claude Code as the model") |
 | `agent_mode.py` | Agent mode (see "Agent mode: your own agent is the model"): `prompt`, `site` and `finish`, for a coding agent that does the model's work |
 | `agent.py` | The single flow: build the agent, caching, usage counting, the `ValidateDraft` graph step (a `fix` function first, `fix_draft`: account, session and never_touch tools moved to `skipped`, `account_skips.py`, then routes spelled as observed, `route_text.py`, then a form tool's routes from the pages its form was seen on, `form_routes.py`, then the fixed path of an owner-listed read POST, `read_post_paths.py`, then no routes for an `api_call` tool that reads nothing from the page, `api_routes.py`, then sibling routes made a family route, `family_routes.py`, then select options from the form, `select_options.py`, then for a whole draft a `code: ` skip per login/logout link it does not name, `auth_skips.py`, a `go_to_login` tool per log-in or sign-up page no tool goes to, `login_pages.py`, and per write task a read-scope explorer run left out, `scope_skips.py`; then validate and one repair round; a `check` function replaces the whole-draft check in the unit flow), `run_to_answer` (one reminder when the model ends without its answer tool), the `max_tokens` stop, Bedrock errors, `AgentError` (with the conversation so far), `number_rescans` (#56), `final_draft` (the last steps on a whole answer: fixes, `scan`, checks, notes; agent mode uses it too) |
 | `leftovers.py` | What code fixes after the last repair round: drops duplicates and skips form units no tool sends (`settle_leftovers`, `join_duplicate`; see "What code fixes after the last repair round") |

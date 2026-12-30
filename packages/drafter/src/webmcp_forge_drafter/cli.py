@@ -31,7 +31,7 @@ from .unit_flow import DEFAULT_PARALLEL, run_units_agent
 
 DEFAULT_REGION = "eu-north-1"
 DEFAULT_MAX_TOKENS = 16000
-PROVIDERS = ("bedrock", "openai", "anthropic", "openai-compatible")
+PROVIDERS = ("bedrock", "openai", "anthropic", "openai-compatible", "claude-code")
 _UNSET = object()  # --temperature not given: see default_temperature
 SITE_ID_RE = re.compile(r"^[a-z0-9][a-z0-9-]{0,62}$")
 # The key of an `openai-compatible` server (Ollama needs none). Never OPENAI_API_KEY: that key must not go to another
@@ -41,14 +41,16 @@ COMPATIBLE_KEY = "WEBMCP_FORGE_API_KEY"
 
 PROVIDER_HELP = ("where the model runs (default: bedrock, or env WEBMCP_FORGE_PROVIDER). Keys from the environment: "
                  "openai OPENAI_API_KEY, anthropic ANTHROPIC_API_KEY, "
-                 "openai-compatible WEBMCP_FORGE_API_KEY (optional) with --base-url; bedrock uses AWS sign-in")
+                 "openai-compatible WEBMCP_FORGE_API_KEY (optional) with --base-url; bedrock uses AWS sign-in; "
+                 "claude-code needs no key: it runs your signed-in `claude` program")
 BASE_URL_HELP = ("--provider openai-compatible: the server's address, for example http://localhost:11434/v1 (Ollama) "
                  "or https://openrouter.ai/api/v1 (or env WEBMCP_FORGE_BASE_URL)")
 
 
 def default_temperature(provider: str) -> float | None:
-    """0 (the same answer each run), but none for OpenAI and OpenAI-style servers: newer OpenAI models reject it."""
-    return None if provider in ("openai", "openai-compatible") else 0.0
+    """0 (the same answer each run), but none for OpenAI and OpenAI-style servers (newer OpenAI models reject it)
+    and for Claude Code (it has no such option)."""
+    return None if provider in ("openai", "openai-compatible", "claude-code") else 0.0
 
 
 def base_url_from(arg: str | None, provider: str) -> str | None:
@@ -110,6 +112,10 @@ def make_llm(model_id: str, profile: str | None, *, max_tokens: int, temperature
         from langchain_anthropic import ChatAnthropic
 
         return ChatAnthropic(model=model_id, max_tokens=max_tokens, temperature=temperature, api_key=_key("ANTHROPIC_API_KEY"))
+    if provider == "claude-code":
+        from .claude_code import make_claude_code
+
+        return make_claude_code(model_id, max_tokens=max_tokens, temperature=temperature)
     if provider != "bedrock":
         raise ValueError(f"unknown provider {provider!r} (use one of: {', '.join(PROVIDERS)})")
 
@@ -214,8 +220,8 @@ def main(argv: list[str] | None = None, *, llm_factory: Callable[..., BaseChatMo
     parser.add_argument("--max-tokens", type=_positive_int, default=DEFAULT_MAX_TOKENS, metavar="N",
                         help=f"most tokens the model may write in one answer (default: {DEFAULT_MAX_TOKENS})")
     parser.add_argument("--temperature", type=_temperature, default=_UNSET, metavar="X",
-                        help="sampling temperature (default: 0; none on openai and openai-compatible, whose newer "
-                             "models reject it); 'none' sends none (the model's default)")
+                        help="sampling temperature (default: 0; none on openai, openai-compatible and "
+                             "claude-code); 'none' sends none (the model's default)")
     parser.add_argument("--no-prompt-caching", action="store_true",
                         help="do not ask Bedrock to cache the conversation prefix")
     parser.add_argument("--cache-ttl", choices=("5m", "1h"), default="5m",

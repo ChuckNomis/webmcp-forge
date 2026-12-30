@@ -25,6 +25,7 @@ from langchain.agents import create_agent
 from langchain_core.messages import AIMessage, BaseMessage, HumanMessage, SystemMessage
 from langchain_core.tools import BaseTool, StructuredTool
 from langgraph.errors import GraphRecursionError
+from webmcp_forge_drafter.claude_code import ClaudeCodeStop
 from webmcp_forge_schema import validate_doc
 from webmcp_forge_schema.checklist import job_checklist
 from webmcp_forge_schema.code_stamp import code_stamp
@@ -541,6 +542,8 @@ async def explore(state: ExplorerState, deps: Deps) -> dict:
             messages = [*messages, HumanMessage(DESIGN_REMINDER.format(name=name, steps=ctx.last_rec.summary_text()))]
             try:
                 await run(REMINDER_STEPS)
+            except ClaudeCodeStop:
+                raise
             except Exception as exc:
                 error = f"{type(exc).__name__}: {exc}"
             if error and _without_design(ctx):   # the task itself was done; pick stops the run when a budget is spent
@@ -549,6 +552,8 @@ async def explore(state: ExplorerState, deps: Deps) -> dict:
             error = None
     except GraphRecursionError:
         error = f"step limit reached ({max_steps} steps)"
+    except ClaudeCodeStop:   # every next task would fail too: stop here, --resume opens this task again
+        raise
     except Exception as exc:   # the agent or a tool broke: this task fails, the run goes on
         error = f"agent error: {type(exc).__name__}: {exc}"
 
