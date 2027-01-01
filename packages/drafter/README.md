@@ -1153,11 +1153,39 @@ work the same as with every other provider.
 - **Errors.** `claude` not on PATH: exit 1 (`webmcp-forge-replay --repair`: exit 2). Not signed in, a wrong model, or your
   plan's limit: exit 1 with one line. The explorer first writes the site map of what it found, and continues later with
   `--resume`; the drafter starts again. The text that `claude` gives with an error is printed on one line, without email
-  addresses, keys, long ids, the query of a URL and your home folder. A name in plain words can stay.
+  addresses, keys, long ids, the query of a URL and your home folder. A name in plain words can stay. An answer is also
+  refused when `claude` then exits with an error code.
 - **Ctrl+C** ends each `claude` that runs, and no new step starts. Without this, a `claude` that hangs would hold the
   command for up to 15 minutes. The drafter then prints one line, writes no draft, and exits 1.
-- Good: no key, and the same checks. Bad: each step starts a program, and the whole conversation is sent again each
-  time (only the instructions are cached), so a long run uses much of your plan's limit.
+- Good: no key, and the same checks. Bad: each step starts a program, and a large site can use up your plan's limit.
+
+**Old messages come from the cache (#16).** Each step sends the whole conversation, one content block for each message
+(the results of one step's tool calls share one block, because the cache looks back about 20 blocks only).
+Example: step 5 starts with the same blocks as step 4, so Claude reads those from its cache and only the new messages
+are new work. Before #16 the conversation was one JSON text, and only the instructions came from the cache. No session is
+necessary, so nothing stays on the disk. Measured with `sonnet`, before and after:
+
+| Run | Input tokens | From the cache | Not from the cache | Cost that `claude` reports |
+|---|---|---|---|---|
+| One scripted conversation, 6 steps, about 5,000 new tokens each | 106,000 -> 106,000 | 19% -> 69% | 86,000 -> 33,000 | $0.36 -> $0.15 |
+| Draft of a 3-page site, `--flow units`, instructions already in the cache (mean of 2 runs) | 315,000 -> 320,000 | 86% -> 90% | 47,000 -> 31,000 | $0.33 -> $0.26 |
+| The same draft, nothing in the cache at the start (mean of 2 runs) | 318,000 -> 321,000 | 47% -> 52% | 170,000 -> 154,000 | $0.81 -> $0.74 |
+| The same site, `--flow single`, instructions already in the cache (1 run) | 132,000 -> 131,000 | 56% -> 67% | 58,000 -> 43,000 | $0.36 -> $0.28 |
+
+One open `claude` session that got only the new messages was no better in the scripted conversation (70%).
+
+- **The first draft gains less.** The first 8 units start at the same time (`--parallel`), so many of them write the same
+  instructions to the cache. On a small site this is most of the work. A later draft reads them from the cache.
+- **Many tool calls in one step.** With 30 calls in each step, one block for each result got 0% from the cache. One shared
+  block got 54% in step 2 and 68% in step 3.
+- **The explorer gains little.** It replaces each old page snapshot with one line, so the conversation changes near its
+  end at each step: 37% -> 40% from the cache in a scripted conversation of 7 steps. We keep this, because it also keeps
+  the conversation short. A cache marker of our own gave 42%, and `claude` refuses the call when the marker's lifetime
+  does not fit its own.
+- **Which size of site?** A small site is a good choice: the 3-page site took less than 1 minute. Before #16, a large
+  site of about 240 units reached the limit of a 5-hour plan window after 69 and 91 units. A large site was not measured
+  again. For more than about 70 units, expect that the limit can stop the draft, and the drafter then starts again from
+  zero: use a provider with a key.
 
 It was built with Claude Code 2.1.358; an older version can refuse an option. Agent mode (above) is different: there your
 open Claude Code session writes the draft. Tests: `tests/test_claude_code.py` (a fake program, no real call).
