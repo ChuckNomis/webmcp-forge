@@ -27,6 +27,7 @@ from .fallbacks import fill_fallback_selectors
 from .id_sources import fill_id_sources
 from .output_schemas import fill_output_schemas
 from .position_paths import position_path_notes
+from .progress import PROGRESS_FILE, Progress, ResumeMismatch, run_identity
 from .unit_flow import DEFAULT_PARALLEL, run_units_agent
 
 DEFAULT_REGION = "eu-north-1"
@@ -231,10 +232,16 @@ def main(argv: list[str] | None = None, *, llm_factory: Callable[..., BaseChatMo
                              "single: one long conversation writes the whole draft (cheaper)")
     parser.add_argument("--parallel", type=_positive_int, default=DEFAULT_PARALLEL, metavar="N",
                         help=f"--flow units only: how many unit calls run at once (default: {DEFAULT_PARALLEL})")
+    parser.add_argument("--resume", action="store_true",
+                        help="--flow units only: continue the stopped run in the output directory; the model is asked "
+                             "only for the units with no saved answer (same site map, permission, model and code)")
     try:
         args = parser.parse_args(argv)
     except SystemExit as exc:
         return int(exc.code or 0)
+    if args.resume and args.flow != "units":
+        print("--resume is only for --flow units: the single flow is one conversation", file=sys.stderr)
+        return 2
 
     provider = args.provider or os.environ.get("WEBMCP_FORGE_PROVIDER") or "bedrock"
     if provider not in PROVIDERS:
@@ -257,6 +264,15 @@ def main(argv: list[str] | None = None, *, llm_factory: Callable[..., BaseChatMo
         print(str(exc), file=sys.stderr)
         return 2
     site_id = site_map["scan"]["site_id"]
+    site_dir = args.out / site_id
+    progress = None
+    if args.flow == "units":
+        try:
+            progress = Progress(site_dir / PROGRESS_FILE, resume=args.resume, identity=run_identity(
+                site_map, site_map_hash, provider=provider, base_url=base_url, model=model_id))
+        except ResumeMismatch as exc:
+            print(str(exc), file=sys.stderr)
+            return 2
 
     if args.temperature is _UNSET:
         args.temperature = default_temperature(provider)
@@ -266,12 +282,13 @@ def main(argv: list[str] | None = None, *, llm_factory: Callable[..., BaseChatMo
     except (BotoCoreError, ClientError, ValueError) as exc:  # langchain-aws reports a bad profile as ValueError
         print(f"{provider} error: cannot create the {provider} client: {exc}", file=sys.stderr)
         return 1
-    site_dir = args.out / site_id
+    resume_hint = "the finished answers are saved: run the same command with --resume to continue"
     try:
         # OpenAI caches long prompts by itself; the cachePoint middleware is Bedrock-only.
         caching = {"prompt_caching": not args.no_prompt_caching and provider == "bedrock", "cache_ttl": args.cache_ttl}
         if args.flow == "units":
-            run = run_units_agent(site_map, llm, model_name=model_id, parallel=args.parallel, **caching)
+            run = run_units_agent(site_map, llm, model_name=model_id, parallel=args.parallel,
+                                  progress=progress, **caching)
         else:
             run = run_agent(site_map, llm, model_name=model_id, **caching)
     except AgentError as exc:
@@ -280,9 +297,13 @@ def main(argv: list[str] | None = None, *, llm_factory: Callable[..., BaseChatMo
         transcript_path = _write_json(site_dir / "agent-transcript.json", transcript)
         print(f"agent failed: {exc}", file=sys.stderr)
         print(f"conversation saved to {transcript_path}", file=sys.stderr)
+        if progress and progress.can_resume():
+            print(resume_hint, file=sys.stderr)
         return 1
     except KeyboardInterrupt:
         print("stopped by Ctrl+C; no draft written", file=sys.stderr)
+        if progress and progress.can_resume():
+            print(resume_hint, file=sys.stderr)
         return 1
 
     out_path = save_draft(run.result.to_json(), site_map, site_map_hash, site_dir)
@@ -290,6 +311,8 @@ def main(argv: list[str] | None = None, *, llm_factory: Callable[..., BaseChatMo
     transcript = ({k: _transcript(v) for k, v in run.sections.items()} if run.sections
                   else _transcript(run.messages))
     transcript_path = _write_json(site_dir / "agent-transcript.json", transcript)
+    if progress:
+        progress.discard()
     print(f"wrote {out_path}")
     print(f"wrote {transcript_path}")
     if run.errors:

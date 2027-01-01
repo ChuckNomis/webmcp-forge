@@ -125,6 +125,7 @@ def test_cli_flags_reach_the_unit_flow(tmp_path, site_map, monkeypatch):
                             "--parallel", "3"],
                            llm_factory=lambda model_id, profile, **settings: ScriptedChatModel(responses=[]))
     assert code == 1
+    assert seen.pop("progress").path.name == "draft-progress.jsonl"
     assert seen == {"model_name": "m", "parallel": 3, "prompt_caching": True, "cache_ttl": "1h"}
 
 

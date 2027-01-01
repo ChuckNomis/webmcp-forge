@@ -239,13 +239,43 @@ uv run webmcp-forge-draft out/golden-fork-local/site-map.json --flow units [--pa
   default; `--flow single` remains for a cheaper run.
 - **Transcript:** `agent-transcript.json` is an object with one list per step:
   `{"understand": [...], "u1": [...], ..., "merge": [...]}`.
-- **Token usage** in `scan.token_usage` is the sum over every call.
+- **Token usage** in `scan.token_usage` is the sum over every call, those of a stopped and resumed run too.
 - Good: small contexts, every unit is looked at, one bad tool is repaired alone, no single answer
   holds the whole draft, calls run in parallel. Bad: each call sees one unit, so flows across pages
   depend on the site description and the merge; more calls can hit rate limits (lower `--parallel`).
 - Code: `unit_flow.py`; prompts `UNDERSTAND_PROMPT`, `UNIT_PROMPT`, `MERGE_PROMPT` in `prompts.py`;
   answer models `SiteSummary`, `UnitResult`, `MergeEdits` in `models.py`. Tests:
   `tests/test_unit_flow.py` (scripted model, also a parallel run).
+
+## Continue a stopped draft (`--resume`, #18)
+
+Example: a draft of a large site stops after 69 units, because the plan's limit is reached. Later you run the same
+command with `--resume`. The drafter uses the 69 saved answers and asks the model only for the other units:
+
+```bash
+uv run webmcp-forge-draft out/my-site/site-map.json --provider claude-code --model MODEL --resume
+```
+
+- **What is saved.** The unit flow adds lines to `<out>/<site_id>/draft-progress.jsonl` while it runs: the tokens of
+  each model call, and the answer and conversation of the site description and of each unit, as soon as it is done.
+  So a provider error, a Ctrl+C or a crash of the program loses only the calls that were not done. Like everything in `out/`, the
+  file holds site data: never commit it.
+- **What a resume does.** It asks for the missing units, then does the merge and the final check as usual. The merge and
+  the repairs after the final check are not saved: a run that stops there does those steps again.
+- **Saved answers are checked again.** Each one goes through code's fixes (`fix_draft`) and the unit's own checks. An
+  answer with an error, a cut line, or a unit whose call failed is asked again.
+- **What is refused** (exit 2, nothing is changed): no saved run, `--flow single` (one conversation, so there are no
+  parts to save), or a run that is not the same. The same means: the site map, the jobs and paths of the permission
+  file, the provider, the server address (`--base-url`, or `OPENAI_BASE_URL` and the like), the model, and the files of the drafter and the schema package (their SHA-256,
+  not the git commit, so a local change counts and a README commit does not). You can change `--max-tokens`,
+  `--temperature`, `--parallel` and the cache options.
+- **Tokens.** `scan.token_usage` counts the calls of the stopped runs too. A call that was cut off has no count.
+- **The file's life.** It is removed when the draft is written (exit 0 or 3). A run without `--resume` starts again, and
+  moves an older file to `draft-progress.old.jsonl` at its first model answer (one older file is kept). To resume
+  that older run, give the file its first name again.
+- If the file cannot be written, the run prints one warning and goes on without it.
+- Good: a stop costs almost nothing. Bad: after an update of the drafter's code, a stopped run cannot go on.
+- Code: `progress.py`, and `saved_run` in `unit_flow.py`. Tests: `tests/test_draft_resume.py`.
 
 ## Reads that return the same data: code compares, the merge step drops (#614)
 
@@ -1200,7 +1230,7 @@ open Claude Code session writes the draft. Tests: `tests/test_claude_code.py` (a
 ```bash
 uv run webmcp-forge-draft out/<site_id>/site-map.json \
     [--provider bedrock|openai|anthropic|openai-compatible|claude-code] [--base-url URL] [--model ID] [--profile NAME] [--out DIR] [--max-tokens N] [--temperature X|none] \
-    [--no-prompt-caching] [--cache-ttl 5m|1h] [--flow single|units] [--parallel N] [--permission FILE]
+    [--no-prompt-caching] [--cache-ttl 5m|1h] [--flow single|units] [--parallel N] [--permission FILE] [--resume]
 ```
 
 | Option | Meaning |
@@ -1216,13 +1246,14 @@ uv run webmcp-forge-draft out/<site_id>/site-map.json \
 | `--cache-ttl` | How long Bedrock keeps the cache: `5m` (default) or `1h` |
 | `--flow` | `units` (default): one small call per unit, then a merge (see "The unit flow"). `single`: one conversation writes the whole draft (about 4 to 5 times fewer input tokens, but it forgets more) |
 | `--parallel` | `--flow units` only: how many unit calls run at once (default `8`; lower it if the provider throttles) |
+| `--resume` | `--flow units` only: continue the stopped run in the output directory; the model is asked only for the units with no saved answer (see "Continue a stopped draft") |
 | `--permission` | The site record (the owner's permission file, see `schema/README.md`). Its `main_jobs` must each be covered in the draft (next section). A POST in its `read_posts` needs no approval (see the safety rules); this copy replaces the explorer's. The publisher has no `--permission`: with a scanner's site map it does not see the record, so it refuses such a tool without approval (fail closed). Use the explorer, whose site map keeps the record. A tool that reaches one of its `never_touch` paths goes in `skipped` ("Account, session and never_touch tools are skipped by code"). A file for another host, or an invalid one, is exit 2. An explorer's site map already carries the record in `scan.explorer.permission`, so it needs no flag |
 
 | Exit code | Meaning |
 |---|---|
 | 0 | Draft written and it passed validation |
-| 1 | No draft. The message says why: `stopped by Ctrl+C`, `agent failed: ...` (no `DraftResult` even after a reminder, the step limit, `model output was cut at max_tokens; raise --max-tokens`, or `bedrock error: ...` / `openai error: ...` such as throttling, no access, a bad key or no network), or `bedrock error: cannot create the Bedrock client` (for example an unknown `--profile`), or `openai error: cannot create the OpenAI client` (no `OPENAI_API_KEY`). `scan-result.json` is not written; `agent-transcript.json` is, unless the client could not be created or you pressed Ctrl+C |
-| 2 | Bad input: no model id, a bad `--permission` file, an unknown `WEBMCP_FORGE_PROVIDER`, unreadable or invalid site-map, unsafe `site_id`, a bad `--max-tokens` or `--temperature` |
+| 1 | No draft. The message says why: `stopped by Ctrl+C`, `agent failed: ...` (no `DraftResult` even after a reminder, the step limit, `model output was cut at max_tokens; raise --max-tokens`, or `bedrock error: ...` / `openai error: ...` such as throttling, no access, a bad key or no network), or `bedrock error: cannot create the Bedrock client` (for example an unknown `--profile`), or `openai error: cannot create the OpenAI client` (no `OPENAI_API_KEY`). `scan-result.json` is not written; `agent-transcript.json` is, unless the client could not be created or you pressed Ctrl+C. With `--flow units` the finished answers are in `draft-progress.jsonl`: run again with `--resume` |
+| 2 | Bad input: no model id, a bad `--permission` file, an unknown `WEBMCP_FORGE_PROVIDER`, unreadable or invalid site-map, unsafe `site_id`, a bad `--max-tokens` or `--temperature`, or a `--resume` that is refused |
 | 3 | Draft written, but validation errors remain. They are printed and saved in the draft's `validation_errors` field |
 
 ## Run settings and the transcript
@@ -4546,6 +4577,7 @@ code: checklist (shop): no tool get_product (read one product's details); make i
 | `agent.py` | The single flow: build the agent, caching, usage counting, the `ValidateDraft` graph step (a `fix` function first, `fix_draft`: account, session and never_touch tools moved to `skipped`, `account_skips.py`, then routes spelled as observed, `route_text.py`, then a form tool's routes from the pages its form was seen on, `form_routes.py`, then the fixed path of an owner-listed read POST, `read_post_paths.py`, then no routes for an `api_call` tool that reads nothing from the page, `api_routes.py`, then sibling routes made a family route, `family_routes.py`, then select options from the form, `select_options.py`, then for a whole draft a `code: ` skip per login/logout link it does not name, `auth_skips.py`, a `go_to_login` tool per log-in or sign-up page no tool goes to, `login_pages.py`, and per write task a read-scope explorer run left out, `scope_skips.py`; then validate and one repair round; a `check` function replaces the whole-draft check in the unit flow), `run_to_answer` (one reminder when the model ends without its answer tool), the `max_tokens` stop, Bedrock errors, `AgentError` (with the conversation so far), `number_rescans` (#56), `final_draft` (the last steps on a whole answer: fixes, `scan`, checks, notes; agent mode uses it too) |
 | `leftovers.py` | What code fixes after the last repair round: drops duplicates and skips form units no tool sends (`settle_leftovers`, `join_duplicate`; see "What code fixes after the last repair round") |
 | `unit_flow.py` | The unit flow (`--flow units`): understand, one call per unit in parallel (plus one `FlowUnit` per explorer design), merge, final check with per-unit repair; `CoreCachePoint`, the Bedrock cache point after the core rules (#661) |
+| `progress.py` | The saved work of a unit-flow run (`Progress`, `draft-progress.jsonl`), the check that a resume is the same run (`run_identity`, `ResumeMismatch`), and `CountTokens`, which saves the tokens of each call (see "Continue a stopped draft") |
 | `repair.py` | Repair after replay (#486): `repair_draft` fixes only the tools `webmcp-forge-replay` failed, `RepairAnswer`, the change notes |
 | `fallbacks.py` | Fallback selectors (#497): `fill_fallback_selectors` copies the site map's fallbacks into the read tools, `fallback_errors` is the validator's check (see "Fallback selectors are written by code") |
 | `position_paths.py` | Position-path notes (#530): `position_path_notes` writes a `code: ` review note for each DOM step that finds its element only by its position, and for each fill or select step with a position in its selector (#617) (see "A review note for each position-path step") |
@@ -4587,6 +4619,9 @@ uv run pytest drafter -q     # no LLM and no network
 ```
 
 - A scripted fake model (`tests/fakes.py`) plays the LLM, so tests are free and repeatable.
+- `tests/test_draft_resume.py` (#18): a run stopped by a provider error or Ctrl+C resumes and asks only for the missing
+  units, with the tokens of both runs; a second stop, a cut line, a saved answer that fails the checks, a changed site
+  map, model or code, a new run that keeps the older file, and a disk error.
 - `tests/test_endpoint_families.py` (#372): an endpoint family is one unit with its `path_values`,
   one `api_call` with the word as an input passes the validator and covers it, a literal tool for
   one value still passes, and the safety checks still hold for it (the untrusted hint, a string
