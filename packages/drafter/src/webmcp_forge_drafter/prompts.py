@@ -798,7 +798,8 @@ the whole site. Other assistants handle the other units, and a last step merges 
 Wherever the text above says DraftResult, use UnitResult.
 - Make the tools for YOUR unit only (none, one or a few), or put the unit in `skipped`, naming it
   (its path, an id such as r37 or f51, or the control's text) and saying why. A form unit that holds
-  copies of one form on sister pages (several forms of other shapes): a skip that names one form
+  copies of one form, each sent to its own page: the tool must work on every page that has a copy
+  (the family route for sister pages; no available_on for a form all over the site). A skip that names one form
   covers that copy only; to skip every copy, name the unit id (u7). The Coverage step
   above applies to your unit only.
 - A request unit with `path_values` is an endpoint family: one route whose {id} part took each of

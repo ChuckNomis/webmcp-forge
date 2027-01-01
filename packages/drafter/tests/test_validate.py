@@ -3211,6 +3211,38 @@ def test_an_api_call_to_another_method_or_path_does_not_submit_the_form():
     assert coverage_errors(result, sm) == []
 
 
+_ADD = {"method": "POST", "path": "/api/cart/items", "body": {"product_id": "{{product}}"}}
+
+
+@pytest.mark.parametrize("request_, trigger, submits", [
+    (_ADD, "action:a1", False),
+    (_ADD, "page_load:p2", False),
+    (_ADD, "form:f8", True),   # the form sent it
+    (_ADD, "form:f9", True),   # f9 can be a copy of f8
+    (_ADD, "step:s4", True),   # an explorer step may have pressed Send
+    ({**_ADD, "path": "/api/other"}, "action:a1", True),  # not recorded: nothing speaks against it
+    ({**_ADD, "body": {"lead": {"name": "{{name}}"}}}, "action:a1", True),  # it holds a field of the form
+    ({**_ADD, "body": {"customer": "{{name}}"}}, "action:a1", True),  # the field under another key
+    ({**_ADD, "query": {"operation": "commit"}}, "action:a1", True),  # the scan saw another operation
+])
+def test_a_request_that_something_else_sends_does_not_submit_an_own_page_form(request_, trigger, submits):
+    from webmcp_forge_drafter.validate.coverage import _api_call_submits
+    _, sm = _contact_sales()
+    sent = {"id": "r7", "method": "POST", "path_template": "/api/cart/items", "triggered_by": trigger}
+    assert _api_call_submits(request_, sm["forms"][0], "http://x/contact-sales", {"r7": sent}) is submits
+
+
+def test_another_operation_on_a_shared_path_does_not_speak_against_the_form():
+    from webmcp_forge_drafter.validate.coverage import _api_call_submits
+    _, sm = _contact_sales()
+    sent = {"id": "r7", "method": "POST", "path_template": "/wp-admin/admin-ajax.php", "triggered_by": "action:a1",
+            "content_type": "application/x-www-form-urlencoded", "request_body_sample": "action=shop_compare&ids=4"}
+    call = {"method": "POST", "path": "/wp-admin/admin-ajax.php", "body": {"action": "callback", "tel": "{{tel}}"}}
+    url = "http://x/contact-sales"
+    assert _api_call_submits(call, sm["forms"][0], url, {"r7": sent})
+    assert not _api_call_submits({**call, "body": {"action": "shop_compare", "ids": "{{ids}}"}}, sm["forms"][0], url, {"r7": sent})
+
+
 def test_an_api_call_on_the_forms_route_with_a_placeholder_submits_it():
     result, sm = _contact_sales(action="http://x/api/teams/12/contact")
     _add_tool(result, "contact_team",

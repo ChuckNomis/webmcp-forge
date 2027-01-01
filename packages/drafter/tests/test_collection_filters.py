@@ -256,6 +256,32 @@ def test_the_family_tool_covers_every_copy_of_the_form_citing_one(shop_map):
     assert coverage_errors(draft, shop_map, [unit]) == []
 
 
+@pytest.mark.parametrize("action", [None, {"type": "declarative_form", "form_selector": FORM, "fields": {
+    "min_price": '[name="filter.v.price.gte"]', "max_price": '[name="filter.v.price.lte"]'}}])
+def test_one_tool_covers_an_own_page_form_only_where_it_runs(shop_map, action):
+    # The same form on unrelated pages is one unit (#17), and each copy is still checked
+    from webmcp_forge_drafter.validate import coverage_errors
+    from webmcp_forge_schema.units import build_units
+    forms = [f for f in shop_map["forms"] if f["id"] in ("f50", "f51", "f52")]
+    for form, path in zip(forms, ("/", "/sales/", "/branch/north/")):
+        url = f"http://localhost:3003{path}"
+        form.update(fields=copy.deepcopy(forms[0]["fields"]), action=url, own_action=url)
+        next(p for p in shop_map["pages"] if p["id"] == form["page_id"]).update(url=url, route_template=path)
+    [unit] = [u for u in build_units(shop_map) if "f50" in u.form_ids]
+    assert unit.form_ids == ["f50", "f51", "f52"]
+    doc = _doc()
+    doc["evidence"]["filter_collection"]["form_ids"] = ["f50"]
+    t = doc["manifest"]["tools"][0]
+    draft = _one_tool_draft(t, doc["evidence"], [], shop_map, SiteIndex(shop_map).origin, None)
+    t = draft["manifest"]["tools"][0]
+    t["action"] = action or t["action"]  # the DOM tool, then a form tool
+    t.pop("available_on", None)  # offered on every page
+    assert coverage_errors(draft, shop_map, [unit]) == []
+    t["available_on"] = ["/sales/"]
+    errors = coverage_errors(draft, shop_map, [unit])
+    assert len(errors) == 2 and "citing f50" in errors[0] and "citing f52" in errors[1]
+
+
 def test_the_unit_prompt_says_how_to_skip_every_copy():
     from webmcp_forge_drafter.prompts import UNIT_PROMPT
     assert "name the unit id (u7)" in UNIT_PROMPT

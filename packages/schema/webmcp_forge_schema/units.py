@@ -278,15 +278,18 @@ def _add(ids: list[str], new: list[str]) -> None:
     ids.extend(i for i in new if i not in ids)
 
 
-def _sister_key(form: dict[str, Any], page_url: str | None) -> tuple | None:
-    """The copies of one form on sister pages: the same css_selector, sent to its own page (each
-    copy's action is its page), on pages whose routes differ only in their last segment, not the
-    first (/collections/sofas, /collections/beds). A shop's filter form has other brands and extra
-    filters on each page, so form_key keeps them apart; one unit lets one model call write one tool
-    for all of them (#240). None for any other form."""
+def _copy_keys(form: dict[str, Any], page_url: str | None) -> list[tuple]:
+    """Keys that the copies of one form share when each is sent to its own page (the scanner writes the
+    page's URL as `action`, so form_key keeps them apart). Copies that share one key are one unit, so one
+    model call writes one tool for all of them. [] for a form with no css_selector or another target.
+
+    - On any page (#17): a callback form in the site's frame, the same but for its page: form_key without
+      the action, the css_selector and the heading ("Subscribe" is not "Reset your password").
+    - On sister pages, whose routes differ only in their last segment, not the first (/collections/sofas,
+      /collections/beds, #240): the fields may differ, as a shop's filter form has other brands on each."""
     css = form.get("css_selector")
     if not css or not page_url:
-        return None
+        return []
     page = urlsplit(page_url)
 
     def own(url: str | None) -> bool:
@@ -294,13 +297,21 @@ def _sister_key(form: dict[str, Any], page_url: str | None) -> tuple | None:
         return (u.netloc, u.path) == (page.netloc, page.path)
 
     if not own(form.get("action")) or ("own_action" in form and not own(form.get("own_action"))):
-        return None
+        return []
+
+    def query(url: str | None) -> str | None:  # None: the page's own; /sales/?step=2 on /sales/ is another handler
+        q = urlsplit(urljoin(page_url, url or page_url)).query
+        return None if q == page.query else q
+
+    own_method = (form.get("own_method") or "").upper()
+    keys = [("any page", css, form_key({**form, "action": None}), own_method, form.get("heading"),
+             query(form.get("action")), query(form.get("own_action")))]
     segs = path_template(page_url).split("/")
     last = max((i for i, seg in enumerate(segs) if seg), default=0)
     if last < 2:
-        return None  # /sofas: the first segment, every page would be a sister
-    return (css, form.get("native"), form.get("risk"), form.get("kind_hint"), (form.get("method") or "").upper(),
-            (form.get("own_method") or "").upper(), tuple(segs[:last]), tuple(segs[last + 1:]))
+        return keys  # /sofas: the first segment, every page would be a sister
+    return [*keys, ("sister pages", css, form.get("native"), form.get("risk"), form.get("kind_hint"),
+                    (form.get("method") or "").upper(), own_method, tuple(segs[:last]), tuple(segs[last + 1:]))]
 
 
 def _top_keys(request: dict[str, Any]) -> tuple[str, ...] | None:
@@ -525,18 +536,23 @@ def build_units(site_map: dict[str, Any]) -> list[Unit]:
         elif source == "page_load" and source_id:
             _add(unit.page_ids, [source_id])
 
-    sisters: dict[tuple, Unit] = {}
+    by_copy: dict[tuple, Unit] = {}
     for key, members in form_groups.items():
         if key not in used_forms:
             first = members[0]
-            sister = _sister_key(first, page_urls.get(first.get("page_id")))
-            unit = sisters.get(sister) if sister is not None else None
-            if unit is None:
+            copy_keys = [k for f in members for k in _copy_keys(f, page_urls.get(f.get("page_id")))]
+            found = [u for u in units if any(by_copy.get(k) is u for k in copy_keys)]
+            if not found:
                 label = f"form {first['id']} ({', '.join(x['name'] for x in first['fields'])})"
-                unit = Unit(id="", kind="form", label=label)
-                units.append(unit)
-                if sister is not None:
-                    sisters[sister] = unit
+                found = [Unit(id="", kind="form", label=label)]
+                units.append(found[0])
+            unit = found[0]
+            for other in found[1:]:  # this form is a copy of both, so the scan's order does not decide
+                _add(unit.form_ids, other.form_ids)
+                _add(unit.page_ids, other.page_ids)
+                units = [u for u in units if u is not other]
+                by_copy = {k: unit if u is other else u for k, u in by_copy.items()}
+            by_copy.update(dict.fromkeys(copy_keys, unit))
             _add(unit.form_ids, [f["id"] for f in members])
             _add(unit.page_ids, pages(members))
 
