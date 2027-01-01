@@ -1,4 +1,5 @@
 import copy
+import itertools
 import json
 
 import pytest
@@ -85,10 +86,63 @@ def test_forms_that_send_elsewhere_or_differ_stay_apart():
     elsewhere["own_action"] = elsewhere["action"] = "https://shop.example/search"  # the page stays /collections/tables
     own_elsewhere = _collection_form("f5", "lamps", ("price",))
     own_elsewhere["own_action"] = "https://shop.example/search"  # its script sends it elsewhere
-    top = _collection_form("f4", "x", ("price",))
+    top = _collection_form("f4", "x", ("size",))  # other fields, so only the sister rule could join it
     top["page_url"] = top["action"] = top["own_action"] = "https://shop.example/sofas"  # a first segment: no named parent
     sm = _shop_map(_collection_form("f1", "sofas", ("price",)), other, elsewhere, top, own_elsewhere)
     assert [u.form_ids for u in build_units(sm)] == [["f1"], ["f2"], ["f3"], ["f4"], ["f5"]]
+
+
+def _own_page_form(fid, path, **changes):
+    url = f"https://shop.example{path}"
+    form = {**_form(fid, f"p-{fid}", ("phone",), action=url), "css_selector": "form.callback", "heading": "Call me back"}
+    return {**form, "page_url": url, **changes}
+
+
+def test_one_form_that_posts_to_its_own_page_is_one_unit_on_any_page():
+    # A callback form in the site's frame: the scanner writes each page's own URL as its action (#17)
+    sm = _shop_map(_own_page_form("f1", "/"), _own_page_form("f2", "/sales/"), _own_page_form("f3", "/models/road/x?color=2"))
+    [unit] = build_units(sm)
+    assert unit.kind == "form" and unit.form_ids == ["f1", "f2", "f3"]
+    assert unit.page_ids == ["p-f1", "p-f2", "p-f3"]
+
+
+@pytest.mark.parametrize("changes", [
+    {"action": "https://shop.example/api/callback"},     # another route
+    {"own_action": "https://shop.example/api/callback"},  # its script's route is not the form's
+    {"action": "https://shop.example/sales/?step=2"},    # its own page, but another handler
+    {"page_url": "https://shop.example/sales/?step=2"},  # its action drops the page's query
+    {"css_selector": "form.newsletter"},
+    {"fields": [{"name": "phone", "type": "text"}, {"name": "email", "type": "text"}]},
+    {"risk": "safe"},
+    {"method": "get"},
+    {"heading": "Reset your password"},
+])
+def test_an_own_page_form_that_differs_is_its_own_unit(changes):
+    sm = _shop_map(_own_page_form("f1", "/"), _own_page_form("f2", "/sales/", **changes))
+    assert [u.form_ids for u in build_units(sm)] == [["f1"], ["f2"]]
+
+
+@pytest.mark.parametrize("order", list(itertools.permutations(range(3))))
+def test_the_order_of_the_scan_does_not_split_the_copies(order):
+    # f3 is a copy of f1 (the same form on any page) and of f2 (other fields on a sister page)
+    other = [{"name": "brand", "type": "text"}]
+    forms = [_own_page_form("f1", "/"), _own_page_form("f2", "/collections/sofas", fields=other),
+             _own_page_form("f3", "/collections/beds")]
+    [unit] = build_units(_shop_map(*(forms[i] for i in order)))
+    assert sorted(unit.form_ids) == ["f1", "f2", "f3"] and sorted(unit.page_ids) == ["p-f1", "p-f2", "p-f3"]
+
+
+def test_a_copy_that_is_second_on_its_page_still_joins():
+    # form_key puts f1 and f2 (one page, two selectors) together; f3 is a copy of f2 only
+    first = _own_page_form("f1", "/", css_selector="form.main")
+    sm = _shop_map(first, _own_page_form("f2", "/"), _own_page_form("f3", "/sales/"))
+    assert [u.form_ids for u in build_units(sm)] == [["f1", "f2", "f3"]]
+
+
+def test_two_forms_with_different_routes_stay_two_units():
+    sm = _shop_map(_own_page_form("f1", "/", action="https://shop.example/api/callback"),
+                   _own_page_form("f2", "/", action="https://shop.example/api/quote"))
+    assert [u.form_ids for u in build_units(sm)] == [["f1"], ["f2"]]
 
 
 def test_a_form_and_the_request_it_sent_are_one_unit():

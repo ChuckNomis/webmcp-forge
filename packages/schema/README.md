@@ -997,7 +997,7 @@ On golden: 59 pages, 81 forms, 1,809 actions and 77 requests give 67 units.
 | `kind` | One unit per ... | Also holds |
 |---|---|---|
 | `request` | method + path template (`POST /api/cart/items`, recorded 20 times), plus its GraphQL operations (#523: `POST /graphql (query Search)` and `POST /graphql (mutation cartLinesAdd)` are two units; `?` is an unknown name or type), plus its form body's one `action` (`POST /wp-admin/admin-ajax.php (action=shop_compare)`: one path, many actions), or one endpoint family (below) | the forms it is the submit of and the controls that sent it (`triggered_by`, see "A form and its submit" below), and the script paths that name it |
-| `form` | a form shape (`form_key`: kind, method, native, risk, action, field names and types) with no recorded submit; the copies of one form on sister pages share a unit (below) | |
+| `form` | a form shape (`form_key`: kind, method, native, risk, action, field names and types) with no recorded submit; the copies of one form that each post to their own page share a unit (below) | |
 | `js_only` | a `bundle_endpoints` path (query dropped) that matches no recorded route | |
 | `action` | a control (`action_key`) that sent no request but changed the page, navigated, or is risky and was not pressed (a Pay button) | |
 
@@ -1016,13 +1016,23 @@ On golden: 59 pages, 81 forms, 1,809 actions and 77 requests give 67 units.
 - **One form on sister pages is one unit (#240).** Example: a shop's filter form `#Facets` on
   `/collections/sofas` and `/collections/beds` sends to its own page, with other brands (and some
   extra filters) on each page, so `form_key` sees two forms. `build_units` puts them in one `form`
-  unit (`_sister_key`) when they have the same `css_selector`, native, risk, kind and methods, each
+  unit (`_copy_keys`) when they have the same `css_selector`, native, risk, kind and methods, each
   sends to its own page (`action` and `own_action`: the same host and path as the page), and the pages
   differ only in their last segment, not the first (`/sofas` and `/beds` stay apart). On demostore:
   196 units became 67 (the 132 filter, sort and clear units became 3); on the job board the 27 job
   application forms became one (31 units became 5); golden stays at 67. Good: one model call sees
   every copy and writes one tool. Bad: a unit can now hold several form shapes; the agent's coverage
   check still looks at each shape.
+- **One form that posts to its own page is one unit on any page (#17).** Example: a callback form in the
+  footer has no `action`, so the scanner writes each page's own URL there: `/` on the home page and
+  `/sales/` on the sales page. `form_key` holds the action, so it sees another form on each page.
+  `build_units` puts the copies in one `form` unit (`_copy_keys`) when each sends to its own page and they
+  have the same `css_selector`, `heading`, fields, kind, native, risk and methods. Another route, or
+  another query than the page's (`?step=2`), keeps a form apart. (The sister-page rule above does not look
+  at the heading or the query.) A form that is a copy of two units joins them into one. On a real site with 372 forms, 185 form
+  units became 34. Good: one model call writes one tool. Bad: a form whose heading changes from page to
+  page is still one unit for each heading. `form_key` itself did not change, so `list_forms` still has a
+  row for each action and the coverage check still looks at each copy.
 - **An endpoint family is one unit (#372).** Example: Lakeside calls
   `GET /api/orgUnit/museum/he`, `.../gallery/he`, `.../sports/he` and 19 more. `path_template`
   makes `{id}` only from numbers and hashes, so each word was a unit of its own, and the drafter wrote
@@ -1173,8 +1183,8 @@ changed; `f8`'s list is empty, so `GET /api/sales/offices` stays without it.
 The agent's coverage check does not trust the grouping alone: every form, wherever it is, needs a
 tool that can submit it or a skip (see the drafter README, "The validator", Coverage).
 
-The agent's `list_forms` and `list_actions` group with the same `form_key` and `action_key`, so a
-row there and a unit never disagree. Users: the agent's coverage check (every unit has a tool or a
+The agent's `list_forms` and `list_actions` group with the same `form_key` and `action_key`; one form
+unit can hold several `list_forms` rows (the copies of an own-page form, above). Users: the agent's coverage check (every unit has a tool or a
 skip; a `form` unit needs a tool that can submit it, see the drafter README, "The validator") and its
 unit flow, see an internal note (not in this repo).
 Tests: `tests/test_units.py`.

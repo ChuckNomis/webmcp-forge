@@ -99,6 +99,11 @@ uv run webmcp-forge-draft out/golden-fork-local/site-map.json --flow units [--pa
    one call writes one filter tool for all of them. Coverage still checks each form shape, but a tool
    that cites one copy in the unit counts for all of them when it can fill or send each (see "The
    validator", coverage).
+   One form that posts to its own page is also one unit when the pages are not sisters (#17): a callback
+   form on `/`, `/sales/` and 73 more pages was 75 units and is now one. The copies must have the same
+   selector, heading, fields and risk. The coverage check still looks at each copy: a form or DOM tool
+   with no `available_on` runs on every page and covers them all, and one with
+   `available_on: ["/sales/"]` gets an error for each other copy. A skip must name the unit id to skip every copy.
    An endpoint family is one unit (#372): Lakeside's `GET /api/orgUnit/museum/he`,
    `.../gallery/he` and 20 more are one `request` unit `GET /api/orgUnit/{id}/he` with the
    values seen in `path_values` (rule in the schema README, "Units"; run 5: 100 units became 74).
@@ -132,7 +137,7 @@ uv run webmcp-forge-draft out/golden-fork-local/site-map.json --flow units [--pa
    (the core rules, only the rule sections its unit needs, and "This run: one unit"; see "The rules in
    sections", #618), the site description, and its unit in full (`unit_details`: the ids, one request per
    recorded status as `get_request` returns it, one form of each shape as `get_form` returns it,
-   the controls, the pages). A unit of copies of one form on sister pages (#240) can hold several
+   the controls, the pages). A unit of copies of one form (#240, #17) can hold several
    shapes (a copy with an extra or other field: kind, risk, field names and types, a hidden
    (trap) or card field, and what it
    sends, where a form that posts to its own page is one target, `_literal_target`; so 44 filter
@@ -2683,7 +2688,7 @@ the whole draft, because the merge joins a dropped tool's routes into the kept t
   next scan.
 - **A form unit no tool sends and no skip names** gets a skipped entry whose reason ends with
   `(added by code, #242)`, and a note `code: skipped form f9 (sort_by) (u7): no tool sends it after the
-  repair rounds`. One copy of a form on sister pages (#240) is skipped by its own form id, not by the
+  repair rounds`. One copy of a form in such a unit (#240, #17) is skipped by its own form id, not by the
   unit's id (that would skip the copies a tool sends too): `code: skipped form f1387 (a copy in u63): ...`.
   The skip's target holds only the form ids (and the unit id), and its reason ends with
   `CODE_FORM_SKIP`. The validator reads only that target, and only for a form unit's coverage
@@ -4190,7 +4195,7 @@ name (or `scan-result:`). An empty list means every claim traces back to the sit
   is cited but nothing sends the form: `scan-result: form f8 (...) of POST /contact-sales (u2,
   request) has no tool that submits it and no skipped entry (cited by ..., which does not submit
   it); ...`. Both carry `(uN, kind)`, so the unit flow sends the error to the unit that owns the form.
-  In a `form` unit that holds one form on sister pages (#240, schema README "Units"), citing any copy
+  In a `form` unit that holds the copies of one form (#240, #17, schema README "Units"), citing any copy
   makes a tool a candidate for every copy; it must still submit (or, for a form with no CSS submit,
   fill on its page) each one. Example: `filter_collection` on `/collections/{slug}` cites `f539` and
   covers the filter form on all 44 collection pages; listed on one page only, the other copies still
@@ -4262,6 +4267,11 @@ name (or `scan-result:`). An empty list means every claim traces back to the sit
       (`form_submit_target`), as before: the form's method (any case), the same origin, and its
       action path; any path with that method when the form posts to its own page; anything for a JS
       form with no method or action.
+      For a form that posts to its own page, a request that something else sends does not count
+      (`_is_anothers_request`, #17): the scan recorded it only from a page load or a control,
+      and the api_call names no field of the form. Example: `POST /api/cart/items` with `product_id` does
+      not submit the callback form. Limit: a path that the scan did not record still counts, and so does a
+      call that names one field of the form or a request that any form sent (it can be a copy of this one).
   An api_call that only gets the choices of a list of the form does not count (`units.fills_a_list`): a contact page asked
   for its branches with `val=27`, a choice of its subject list, and no name or phone. That request took the place of
   the Send, so the contact form got no tool. This holds only when every recorded request with the same method, route,

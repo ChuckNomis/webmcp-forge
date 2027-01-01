@@ -1,6 +1,7 @@
 """Whole-draft rules: every unit, flow and owner job has a tool or a skip; card-page preparation tools."""
 from __future__ import annotations
 
+import json
 import re
 from collections import Counter
 from dataclasses import dataclass
@@ -277,6 +278,24 @@ def _sends_a_listed(form: dict[str, Any], listed: list[dict[str, Any]], method: 
         for r in listed)
 
 
+def _is_anothers_request(req: dict[str, Any], form: dict[str, Any], goes_to: str,
+                         requests: dict[str, dict[str, Any]]) -> bool:
+    """The scan shows that an api_call is not the submit of `form`, a form that posts to its own page (its
+    script may send it anywhere): the map holds that request, a page load or a control sent each record of
+    it, and the call names no field of the form. POST /api/cart/items {product_id} is not the callback
+    form. A call that names a field may be right, and so may a path the scan did not record, or a request
+    that an explorer step or any form sent (that form can be a copy of this one)."""
+    sent = json.dumps([req.get("body"), req.get("query")], ensure_ascii=False)
+    if any(x["name"] and re.search(rf"(?<!\w){re.escape(x['name'])}(?!\w)", sent) for x in form["fields"]):
+        return False
+    same = [r for r in requests.values() if r["method"].upper() == req["method"].upper()
+            and _same_route(r["path_template"], req["path"])
+            and same_origin(url_origin(goes_to), url_origin(r.get("url") or ""))
+            and _api_query_operation(req.get("query")) == _url_operation(r.get("url") or "")
+            and _api_sends_ops(req, graphql_ops(r)) and _api_sends_action(req, body_action(r))]
+    return bool(same) and all((r.get("triggered_by") or "").startswith(("page_load:", "action:")) for r in same)
+
+
 def _api_call_submits(req: dict[str, Any], form: dict[str, Any], page_url: str,
                       requests: dict[str, dict[str, Any]], families: dict[str, str] | None = None) -> bool:
     """An api_call request is a submit of `form`.
@@ -290,8 +309,8 @@ def _api_call_submits(req: dict[str, Any], form: dict[str, Any], page_url: str,
     it; only a declarative_form or dom_simulation can.
 
     Without the list, the units guess (form_submit_target): the form's method and origin and its
-    action route, or any path when the form posts to its own page; anything for a JS form with no
-    method or action."""
+    action route, or any path when the form posts to its own page (but not a request the scan shows
+    something else sends, _is_anothers_request); anything for a JS form with no method or action."""
     listed = _listed_submits(form, requests)
     goes_to = req["path"] if split_target(req["path"])[0] else page_url   # a full URL names its own host (#329)
     if listed is not None:
@@ -309,6 +328,8 @@ def _api_call_submits(req: dict[str, Any], form: dict[str, Any], page_url: str,
     if target is None:
         return True
     method, origin, route = target
+    if route is None and _is_anothers_request(req, form, goes_to, requests):
+        return False
     return (req["method"].upper() == method and same_origin(url_origin(goes_to), origin)
             and (route is None or _same_route(route, req["path"])))
 
