@@ -85,8 +85,9 @@ libraries of the browser, and it asks for the `sudo` password.
 
    It writes `out/my-site/scan-result.json`. Exit 0: the draft is valid. Exit 3: the draft has validation errors
    that `publish` and `export` refuse; tell the person, and offer to write the draft yourself (steps 2 to 4).
-   Exit 1: the model call failed (a key, a model id, a rate limit); show the person the one-line message. With a
-   permission file, add `--permission FILE`.
+   Exit 1: the model call failed (a key, a model id, a rate limit); show the person the one-line message. If it says
+   that the finished answers are saved, run the same command again later with `--resume`. With a permission file,
+   add `--permission FILE`.
 
 2. Get your instructions. Read all of the output: it is the drafter's own instructions, then the JSON Schema of
    your answer.

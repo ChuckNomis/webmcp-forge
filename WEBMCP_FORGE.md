@@ -68,6 +68,14 @@ Run every tool of a draft and look at the report:
 .\webmcp-forge try demostore --manifest out/runs/demostore/run8/try-manifest/demostore.json --plan ../my-site/try-plan.json --site https://www.demostore.example.com --permission ../my-site/permission.json --out out/runs/demostore/run9/try/first
 ```
 
+Continue a draft that stopped (the plan's limit, no network, Ctrl+C): the same command with `--resume`.
+The model is asked only for the parts that are missing. The site map, the model and the code must be the same
+(see "Continue a stopped draft" in `packages/drafter/README.md`):
+
+```
+.\webmcp-forge draft out/demostore/site-map.json --model MODEL --resume
+```
+
 Start a whole run (scan, explore, draft, replay, review, try, run page) from a web page and watch
 each stage with its log, then open the run page it links to (the draft uses a model; see
 "The web UI" in `packages/run/README.md`):

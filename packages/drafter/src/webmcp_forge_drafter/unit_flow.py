@@ -8,6 +8,8 @@
 4. Merge: one call sees a short table of every tool and returns edits (drop, rename, notes).
 5. Check: the whole draft is validated; errors go back to the unit that made the tool, once.
 
+Steps 1 and 3 are saved as they end (progress.py), so a stopped run can go on.
+
 Each call starts with a small context, so nothing is forgotten in a long history, and no answer
 holds the whole draft. Design: docs/plans/2026-10-20-agent-unit-flow.md.
 """
@@ -30,11 +32,12 @@ from langchain_aws import ChatBedrockConverse
 from langchain_aws.middleware import BedrockPromptCachingMiddleware
 from langchain_core.language_models.chat_models import BaseChatModel
 from langchain_core.messages import BaseMessage, HumanMessage, SystemMessage
+from pydantic import ValidationError
 
 from webmcp_forge_schema.sites import endpoint_allowlist_for
 from webmcp_forge_schema.units import Unit, build_units
 
-from .agent import AgentError, AgentRun, ValidateDraft, _token_usage, _with_scan, run_to_answer
+from .agent import AgentError, AgentRun, ValidateDraft, _token_usage, _with_scan, fix_draft, run_to_answer
 from .auth_skips import auth_link_skips
 from .claude_code import ClaudeCodeChat
 from .login_pages import fix_answer_go_to_login
@@ -44,6 +47,7 @@ from .family_routes import collapse_family_routes
 from .leftovers import _strictness, join_duplicate, settle_leftovers
 from .models import DraftResult, MergeEdits, ScanResult, SiteSummary, UnitResult
 from .same_data import MORE, is_dom_read, same_data_hints, same_form_tools
+from .progress import CountTokens, Progress
 from .prompts import CORE_RULES, MERGE_PROMPT, UNDERSTAND_PROMPT, jobs_section, main_jobs, unit_prompt, unit_sections
 from .route_text import fix_routes, readable
 from .job_checklist import refresh_checklist_notes
@@ -649,7 +653,9 @@ def run_units_agent(
     prompt_caching: bool = True,
     cache_ttl: Literal["5m", "1h"] = "5m",
     parallel: int = DEFAULT_PARALLEL,
+    progress: Progress | None = None,
 ) -> AgentRun:
+    progress = progress or Progress()
     fill_array_items(site_map)
     index = SiteIndex(site_map)
     name = model_name or getattr(llm, "model_id", None) or getattr(llm, "model", None) or "unknown"
@@ -659,9 +665,9 @@ def run_units_agent(
     units = [u for u in units if u not in furniture] + flows
     units_by_id = {u.id: u for u in units}
 
-    def caching() -> list[Any]:
-        return ([CoreCachePoint(ttl=cache_ttl, unsupported_model_behavior="ignore")]
-                if prompt_caching else [])
+    def common(step: str) -> list[Any]:
+        return [CountTokens(progress, step, prompt_caching),
+                *([CoreCachePoint(ttl=cache_ttl, unsupported_model_behavior="ignore")] if prompt_caching else [])]
 
     sections: dict[str, list[BaseMessage]] = {}
 
@@ -670,16 +676,25 @@ def run_units_agent(
         return AgentError(str(exc), exc.messages, {**sections, section: exc.messages})
 
     # 1. Understand.
-    agent = create_agent(llm, [], system_prompt=UNDERSTAND_PROMPT, response_format=ToolStrategy(SiteSummary),
-                         middleware=caching())
-    try:
-        state, sections["understand"] = run_to_answer(
-            agent, [_understand_message(index, units)], SHORT_RECURSION_LIMIT,
-            answer_tool=SiteSummary.__name__, what="site description")
-    except AgentError as exc:
-        raise fatal(exc, "understand") from exc
-    summary = state["structured_response"].summary
-    site_kinds = state["structured_response"].site_kinds  # #428: the model's guess
+    site = None
+    if saved := progress.saved("understand"):
+        try:
+            site, sections["understand"] = SiteSummary.model_validate(saved[0]), saved[1]
+        except ValidationError:
+            pass  # not a usable answer: ask again
+    if site is None:
+        agent = create_agent(llm, [], system_prompt=UNDERSTAND_PROMPT, response_format=ToolStrategy(SiteSummary),
+                             middleware=common("understand"))
+        try:
+            state, sections["understand"] = run_to_answer(
+                agent, [_understand_message(index, units)], SHORT_RECURSION_LIMIT,
+                answer_tool=SiteSummary.__name__, what="site description")
+        except AgentError as exc:
+            raise fatal(exc, "understand") from exc
+        site = state["structured_response"]
+        progress.save("understand", site.model_dump(mode="json"), sections["understand"])
+    summary = site.summary
+    site_kinds = site.site_kinds  # #428: the model's guess
 
     # 3. One call per unit. The validator step checks the unit's answer and repairs it once.
     def unit_check(unit: Unit):
@@ -696,6 +711,18 @@ def run_units_agent(
             return validate_scan_result(doc, site_map, whole_draft=False) + covered
         return check
 
+    def saved_run(unit: Unit, agent: Any) -> _UnitRun | None:
+        """The unit's answer from a stopped run, if it still passes code's fixes and the unit's checks."""
+        if not (saved := progress.saved(unit.id)):
+            return None
+        try:
+            answer = fix_draft(UnitResult.model_validate(saved[0]), site_map)
+        except ValidationError:
+            return None
+        if unit_check(unit)(answer):
+            return None
+        return _UnitRun(unit, answer.model_dump(mode="json", exclude_none=True, by_alias=True), saved[1], None, agent, saved[2])
+
     tools = make_tools(index)
 
     stop = threading.Event()  # set by the first provider error: units not started yet never call the model
@@ -707,8 +734,10 @@ def run_units_agent(
         sections = unit_sections(unit, unit_details(unit, index), site_kinds, site_map)
         agent = create_agent(
             llm, tools, system_prompt=unit_prompt(site_map, sections), response_format=ToolStrategy(UnitResult),
-            middleware=[*caching(), ValidateDraft(site_map, name, max_repairs, prompt_caching,
-                                                  check=unit_check(unit), answer_tool=UnitResult.__name__)])
+            middleware=[*common(unit.id), ValidateDraft(site_map, name, max_repairs, prompt_caching,
+                                                        check=unit_check(unit), answer_tool=UnitResult.__name__)])
+        if run := saved_run(unit, agent):
+            return run
         try:
             state, messages = run_to_answer(
                 agent, [_unit_message(unit, index, summary)], UNIT_RECURSION_LIMIT * (max_repairs + 1),
@@ -719,7 +748,9 @@ def run_units_agent(
                 raise
             return _UnitRun(unit, None, exc.messages, str(exc), agent)
         answer = state["structured_response"].model_dump(mode="json", exclude_none=True, by_alias=True)
-        return _UnitRun(unit, answer, messages, None, agent, state.get("repairs", 0))
+        repairs = state.get("repairs", 0)
+        progress.save(unit.id, answer, messages, repairs)  # here, in the worker: after a Ctrl+C nobody reads the future
+        return _UnitRun(unit, answer, messages, None, agent, repairs)
 
     # A provider error is seen as soon as it happens (not in unit order), and the units still
     # waiting are cancelled, so no more paid calls start.
@@ -762,7 +793,7 @@ def run_units_agent(
                                     check=lambda edits: merge_errors(edits, joined, site_map) + merge_job_errors(edits, joined, site_map),
                                     answer_tool=MergeEdits.__name__)
         merge_agent = create_agent(llm, [], system_prompt=MERGE_PROMPT, response_format=ToolStrategy(MergeEdits),
-                                   middleware=[*caching(), merge_check])
+                                   middleware=[*common("merge"), merge_check])
         try:
             state, sections["merge"] = run_to_answer(
                 merge_agent, [HumanMessage(content=_merge_table(joined, site_map))], SHORT_RECURSION_LIMIT,
@@ -842,7 +873,7 @@ def run_units_agent(
                 sections["merge"] = exc.messages
 
     all_messages = [m for msgs in sections.values() for m in msgs]
-    usage = _token_usage(all_messages, prompt_caching)
+    usage = _token_usage(progress.spent, progress.caching)  # every call, those of a stopped run too
     doc = _with_scan(_whole_draft(joined, site_map, index.origin), site_map, name, usage)
     if errors:
         # #242: what is left that code can fix (duplicates, unnamed forms); a failed unit stays as it is
