@@ -35,12 +35,16 @@ def fake(monkeypatch):
     answers, seen = [], []
 
     def run(self, args, chat, folder, env):
-        seen.append({"args": args, "chat": json.loads(chat), "env": env, "files": [p.name for p in Path(folder).iterdir()],
+        blocks = json.loads(chat)["message"]["content"]
+        seen.append({"args": args, "chat": [json.loads(line) for b in blocks for line in b["text"].split("\n")], "blocks": blocks, "raw": chat, "env": env, "files": [p.name for p in Path(folder).iterdir()],
                      "system": Path(args[args.index("--system-prompt-file") + 1]).read_text("utf-8")})
         out = answers.pop(0)
+        code = out.pop("exit", 0) if isinstance(out, dict) else 0
         if isinstance(out, BaseException):
             raise out
-        return subprocess.CompletedProcess(args, 0, out if isinstance(out, bytes) else json.dumps(out).encode(), b"some stderr")
+        if not isinstance(out, bytes):   # the real program prints other events before its result
+            out = b'{"type": "system"}\n' + json.dumps({"type": "result", **out}).encode() + b"\n"
+        return subprocess.CompletedProcess(args, code, out, b"some stderr")
 
     monkeypatch.setattr(ClaudeCodeChat, "_run", run)
     return answers, seen
@@ -63,6 +67,34 @@ def test_a_tool_loop_runs_our_tools_and_sends_the_results_back(fake):
     assert out[1].usage_metadata["input_token_details"] == {"cache_read": 30, "cache_creation": 100}
 
 
+def test_each_step_starts_with_the_same_blocks_as_the_step_before(fake):
+    """#16: the cache finds old messages only when each one is its own block and does not change."""
+    answers, seen = fake
+    answers += [ok("", ("click", {"uid": "1"})), ok("", ("click", {"uid": "2"})), ok("Done.")]
+    create_agent(LLM, [click], system_prompt="You test.").invoke({"messages": [HumanMessage("go")]})
+    first, second, third = (s["blocks"] for s in seen)
+    assert (len(first), len(second), len(third)) == (1, 3, 5)
+    assert second[:1] == first and third[:3] == second
+
+
+def test_the_results_of_many_calls_are_one_block(fake):
+    """The cache looks back about 20 blocks only."""
+    answers, seen = fake
+    answers += [ok("", *[("click", {"uid": str(n)}) for n in range(30)]) for _ in range(2)] + [ok("Done.")]
+    create_agent(LLM, [click], system_prompt="You test.").invoke({"messages": [HumanMessage("go")]})
+    assert len(seen[1]["blocks"]) == 3 and len(seen[2]["blocks"]) == 5
+    assert seen[2]["blocks"][:3] == seen[1]["blocks"]
+    assert [m["content"] for m in seen[1]["chat"][2:]] == [f"clicked {n}" for n in range(30)]
+
+
+def test_the_input_is_one_line_for_any_text(fake):
+    answers, seen = fake
+    answers.append(ok("x"))
+    LLM.invoke("a\nb\u2028c\ud800")   # Node also ends a line at U+2028; a half surrogate is not valid UTF-8
+    assert seen[0]["raw"].isascii() and seen[0]["raw"].count(b"\n") == 1 and seen[0]["raw"].endswith(b"\n")
+    assert seen[0]["chat"][0]["content"] == "a\nb\u2028c?"
+
+
 def test_claude_code_gets_no_tools_no_settings_no_project_files_and_no_key(fake, monkeypatch):
     answers, seen = fake
     answers.append(ok("x"))
@@ -71,7 +103,9 @@ def test_claude_code_gets_no_tools_no_settings_no_project_files_and_no_key(fake,
     LLM.bind_tools([click]).invoke("hi")
     args = seen[0]["args"]
     assert args[args.index("--tools") + 1] == ""
-    assert {"--strict-mcp-config", "--safe-mode", "--no-session-persistence"} <= set(args)
+    assert {"--strict-mcp-config", "--safe-mode", "--no-session-persistence", "--verbose"} <= set(args)
+    assert args[args.index("--input-format") + 1] == args[args.index("--output-format") + 1] == "stream-json"
+    assert json.loads(seen[0]["raw"])["type"] == json.loads(seen[0]["raw"])["message"]["role"] == "user"
     assert seen[0]["files"] == ["system.txt"]
     assert not set(claude_code.KEY_VARS) & set(seen[0]["env"])
     assert seen[0]["env"]["CLAUDE_CODE_MAX_OUTPUT_TOKENS"] == "500"
@@ -101,6 +135,12 @@ def test_without_tools_the_answer_is_plain_text(fake):
     ({"is_error": True, "api_error_status": 500, "result": "server error"}, ModelError, "server error"),
     ({"is_error": False, "result": "no object", "usage": {}}, ModelError, "no structured answer"),
     (b"not json", ModelError, "some stderr"),
+    (b"", ModelError, "some stderr"),
+    (ok("x", exit=9), ModelError, "exit 9.*some stderr"),
+    ({"is_error": True, "api_error_status": 429, "result": "You've hit your limit", "exit": 1}, ClaudeCodeStop, "hit your limit"),
+    ({"is_error": True, "subtype": "error_during_execution", "errors": ["bad start", "of a@example.com"]}, ModelError,
+     "error_during_execution: bad start; of <email>"),
+    (b'{"type": "system"}\n', ModelError, "some stderr"),
     (subprocess.TimeoutExpired("claude", 1), ModelError, "no answer in"),
     (FileNotFoundError(2, "No such file"), ModelError, "could not start"),
 ])

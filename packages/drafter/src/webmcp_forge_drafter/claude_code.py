@@ -29,11 +29,12 @@ from pydantic import PrivateAttr
 TIMEOUT_S = 900
 # With one of these set, Claude Code bills that key instead of the person's plan. `--provider anthropic` is for keys.
 KEY_VARS = ("ANTHROPIC_API_KEY", "ANTHROPIC_AUTH_TOKEN")
-FLAGS = ("--tools", "", "--strict-mcp-config", "--safe-mode", "--no-session-persistence", "--output-format", "json")
+FLAGS = ("--tools", "", "--strict-mcp-config", "--safe-mode", "--no-session-persistence",
+         "--input-format", "stream-json", "--output-format", "stream-json", "--verbose")
 TOOLS_PROMPT = """
 
-The input is the conversation so far, as a JSON list of messages. Write the next assistant message: `text` (it may be
-empty) and `tool_calls`. The program runs the calls and sends their results in the next input. Each call has the
+The input is the conversation so far: each line is one message, as JSON. Write the next assistant message:
+`text` (it may be empty) and `tool_calls`. The program runs the calls and sends their results in the next input. Each call has the
 `name` of a tool below and `arguments`, an object that fits its `parameters`. The tools:
 """
 
@@ -79,6 +80,20 @@ def _message(m: BaseMessage) -> dict[str, Any]:
     return out
 
 
+def _blocks(messages: list[BaseMessage]) -> list[dict[str, str]]:
+    """One block for each message; tool results in a row share one, because the cache looks back about 20 blocks only."""
+    out: list[dict[str, str]] = []
+    before = None
+    for m in messages:
+        line = json.dumps(_message(m), ensure_ascii=False).encode("utf-8", "replace").decode()
+        if m.type == before == "tool":
+            out[-1]["text"] += "\n" + line
+        else:
+            out.append({"type": "text", "text": line})
+        before = m.type
+    return out
+
+
 def _answer_schema(names: list[str], required: bool) -> dict[str, Any]:
     call = {"type": "object", "required": ["name", "arguments"],
             "properties": {"name": {"type": "string", "enum": names}, "arguments": {"type": "object"}}}
@@ -88,8 +103,8 @@ def _answer_schema(names: list[str], required: bool) -> dict[str, Any]:
 
 
 class ClaudeCodeChat(BaseChatModel):
-    """shortcut: each call sends the whole chat again and only the system prompt is cached; use a stream-json session
-    if long explorer runs use up the plan's limit too fast."""
+    """Each call sends the whole chat, in content blocks that stay the same, so the blocks of the call before come from the
+    cache (#16). A changed message (the explorer's old page snapshots) is new text from that block on."""
 
     model: str
     max_tokens: int
@@ -141,7 +156,9 @@ class ClaudeCodeChat(BaseChatModel):
     def _generate(self, messages: list[BaseMessage], stop: list[str] | None = None, run_manager: Any = None, *,
                   tools: Sequence[dict[str, Any]] = (), must_call: bool = False, **kwargs: Any) -> ChatResult:
         system = "\n\n".join(str(m.text) for m in messages if isinstance(m, SystemMessage))
-        chat = json.dumps([_message(m) for m in messages if not isinstance(m, SystemMessage)], ensure_ascii=False)
+        blocks = _blocks([m for m in messages if not isinstance(m, SystemMessage)])
+        # ASCII only: `claude` reads lines, and Node also ends a line at U+2028.
+        chat = json.dumps({"type": "user", "message": {"role": "user", "content": blocks}}).encode() + b"\n"
         args = [self.program, "-p", "--model", self.model, *FLAGS]
         if tools:
             system += TOOLS_PROMPT + json.dumps(list(tools), ensure_ascii=False)
@@ -153,7 +170,7 @@ class ClaudeCodeChat(BaseChatModel):
             prompt = Path(folder) / "system.txt"
             prompt.write_text(system, "utf-8", errors="replace")
             try:
-                done = self._run([*args, "--system-prompt-file", str(prompt)], chat.encode("utf-8", "replace"), folder, env)
+                done = self._run([*args, "--system-prompt-file", str(prompt)], chat, folder, env)
             except subprocess.TimeoutExpired:
                 raise ModelError(f"claude-code gave no answer in {TIMEOUT_S} s") from None
             except OSError as exc:
@@ -175,17 +192,22 @@ class ClaudeCodeChat(BaseChatModel):
         return ChatResult(generations=[ChatGeneration(message=message)])
 
     def _read(self, done: subprocess.CompletedProcess[bytes]) -> dict[str, Any]:
-        """The JSON answer of `claude -p`, or an error with one line that says what to do."""
+        """The last line of `claude -p`, its result, or an error with one line that says what to do."""
         try:
-            answer = json.loads(done.stdout)
-        except ValueError:
+            answer = json.loads(done.stdout.splitlines()[-1])
+        except (ValueError, IndexError):
             answer = None
-        if not isinstance(answer, dict):
+        if not isinstance(answer, dict) or answer.get("type") != "result":
             why = _error_text(done.stderr.decode("utf-8", "replace"))
             raise ModelError(f"claude-code gave no JSON answer (exit {done.returncode}): {why}")
         if not answer.get("is_error"):
+            if done.returncode:
+                why = _error_text(done.stderr.decode("utf-8", "replace"))
+                raise ModelError(f"claude-code failed after its answer (exit {done.returncode}): {why}")
             return answer
-        why, status = _error_text(str(answer.get("result") or answer.get("subtype"))), answer.get("api_error_status")
+        errors = "; ".join(map(str, answer.get("errors") or []))
+        reason = answer.get("result") or ": ".join(filter(None, [answer.get("subtype"), errors]))
+        why, status = _error_text(str(reason)), answer.get("api_error_status")
         if answer.get("api_error") == "max_output_tokens":
             raise ModelError(f"claude-code: the answer was longer than {self.max_tokens} tokens (webmcp-forge-draft: raise --max-tokens)")
         if answer.get("api_error") == "no_credential" or status == 401:
